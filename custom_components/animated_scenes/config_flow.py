@@ -394,6 +394,7 @@ def _build_color_rgb_ui_schema(
     default = partial(_schema_default, user_input, default_dict)
 
     color_default = default(CONF_COLOR)
+    color_key: vol.Required | vol.Optional
     if color_required:
         color_key = (
             vol.Required(CONF_COLOR, default=color_default)
