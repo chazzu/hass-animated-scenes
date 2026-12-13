@@ -33,6 +33,7 @@ from custom_components.animated_scenes.const import (
     PRIORITY_MIN,
 )
 from custom_components.animated_scenes.scene_config import (
+    EXTRACT_COLORS_SERVICE_SCHEMA,
     START_SERVICE_SCHEMA,
     build_colors_from_rgb_dict,
     clean_color_rgb_dict,
@@ -872,3 +873,28 @@ def test_scene_name_exists_ignores_surrounding_whitespace(
 
     assert scene_name_exists(hass, candidate)
     assert not scene_name_exists(hass, "Other")
+
+
+def test_extract_colors_schema_applies_defaults() -> None:
+    """Fill extraction options when only an image path is provided."""
+    result = EXTRACT_COLORS_SERVICE_SCHEMA({"image_path": "www/sunset.jpg"})
+
+    assert result["image_path"] == "www/sunset.jpg"
+    assert result["num_colors"] == 8
+    assert result["min_value"] == 50
+    assert result["min_saturation"] == 30
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"image_path": "www/sunset.jpg", "num_colors": 1},
+        {"image_path": "www/sunset.jpg", "min_value": 101},
+    ],
+    ids=["missing_path", "too_few_colors", "min_value_too_high"],
+)
+def test_extract_colors_schema_rejects_invalid_payloads(data: dict[str, object]) -> None:
+    """Reject extract-colors payloads that omit the image or use out-of-range options."""
+    with pytest.raises(vol.Invalid):
+        EXTRACT_COLORS_SERVICE_SCHEMA(data)

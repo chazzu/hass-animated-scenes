@@ -46,6 +46,7 @@ Animated scenes are not Home Assistant scene entities. They are switch entities 
 1. Choose a color selector mode:
    - **Use RGB Selectors** for simple RGB color selection in the Home Assistant UI.
    - **Configure via YAML** for advanced color types such as RGBW, RGBWW, XY, HS, and color temperature.
+   - **Extract colors from an image** to build a palette from a photo, then review and edit the YAML on the next step.
 1. Submit the color step to create the switch. In the RGB selector step, check **Add Another Color** and submit to add more colors before finishing.
 
 The integration creates one switch entity per animated scene. Turning that switch on starts the animation. Turning it off stops the animation.
@@ -81,6 +82,8 @@ When a higher-priority scene stops, or a higher-priority one-shot scene (`change
 For simple RGB animations, use the **Use RGB Selectors** color mode. You can add multiple colors (check **Add Another Color**) and set each color's brightness, weight, nearby-color behavior, and one-change-per-tick behavior from the UI.
 
 ### YAML
+
+Use **Extract colors from an image** to upload a photo. The integration finds the most prominent colors, drops those that are too dark or gray (HSV value below 50 or saturation below 30 by default), and keeps the requested number of remaining colors sorted by hue. Weights reflect how much of the image each color covered. You can edit the resulting YAML before saving.
 
 Use **Configure via YAML** when you need a color format other than RGB or want to paste a complete color list.
 
@@ -195,6 +198,7 @@ Animated Scenes provides these services:
 - `animated_scenes.stop_animation`
 - `animated_scenes.remove_lights`
 - `animated_scenes.add_lights_to_animation`
+- `animated_scenes.extract_colors_from_image`
 
 ### Start An Animation
 
@@ -266,6 +270,35 @@ data:
 ```
 
 Use either `name` or `animated_scene_switch`, not both.
+
+### Extract Colors From An Image
+
+`extract_colors_from_image` analyzes a photo and returns a color list in the same YAML shape as `start_animation`. Relative paths are resolved from the Home Assistant config directory. Capture the response in an automation to start a scene from the palette:
+
+```yaml
+action: animated_scenes.extract_colors_from_image
+data:
+  image_path: www/sunset.jpg
+  num_colors: 8
+response_variable: palette
+```
+
+```yaml
+action: animated_scenes.start_animation
+data:
+  name: Sunset
+  lights:
+    - light.living_room_1
+  colors: "{{ palette.colors }}"
+```
+
+You can also run the analyzer from a checkout of this repository:
+
+```bash
+python -m custom_components.animated_scenes.color_analysis ./sunset.jpg 8
+```
+
+That prints YAML and writes `color_blocks.png`, a weighted preview of the extracted colors.
 
 ## Validation Limits
 

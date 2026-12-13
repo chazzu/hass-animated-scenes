@@ -38,6 +38,13 @@ CONF_COLOR_DELETE_COLOR = "color_delete_color"
 CONF_COLOR_SELECTOR_MODE = "color_selector_mode"
 COLOR_SELECTOR_YAML = "color_selector_yaml"
 COLOR_SELECTOR_RGB_UI = "color_selector_rgb_ui"
+COLOR_SELECTOR_IMAGE = "color_selector_image"
+
+CONF_IMAGE_FILE = "image_file"
+CONF_IMAGE_PATH = "image_path"
+CONF_NUM_COLORS = "num_colors"
+CONF_MIN_VALUE = "min_value"
+CONF_MIN_SATURATION = "min_saturation"
 
 CONF_ANIMATED_SCENE_SWITCH = "animated_scene_switch"
 
@@ -64,6 +71,11 @@ DEFAULT_COLOR_ONE_CHANGE_PER_TICK = False
 DEFAULT_COLOR_WEIGHT = 10
 DEFAULT_COLOR_ADD_COLOR = False
 DEFAULT_COLOR_DELETE_COLOR = False
+DEFAULT_NUM_COLORS = 8
+DEFAULT_MIN_VALUE = 50
+DEFAULT_MIN_SATURATION = 30
+NUM_COLORS_MIN = 2
+NUM_COLORS_MAX = 32
 
 
 CHANGE_FREQUENCY_MIN = 0
@@ -92,6 +104,8 @@ ERROR_PRIORITY_NOT_INT = "priority_not_int"
 ERROR_MUST_SELECT_LIGHTS = "must_select_lights"
 ERROR_SCENE_NAME_BLANK = "scene_name_blank"
 ERROR_SCENE_NAME_EXISTS = "scene_name_exists"
+ERROR_IMAGE_ANALYSIS_FAILED = "image_analysis_failed"
+ERROR_IMAGE_NOT_ENOUGH_COLORS = "image_not_enough_colors"
 ABORT_ACTIVITY_SENSOR_NO_OPTIONS = "activity_sensor_no_options"
 ABORT_ACTIVITY_SENSOR_EXISTS = "activity_sensor_exists"
 ABORT_IMPORT_INVALID = "import_invalid"

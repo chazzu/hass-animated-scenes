@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- Extract a color palette from an image when creating or configuring a scene, or with the `extract_colors_from_image` service. Based on the analyzer shared in [#39](https://github.com/chazzu/hass-animated-scenes/issues/39).
+
 ### Changed
 
 - Renamed `ignore_off` to `include_off` in the editor, service fields, and documentation. Existing scenes and service calls that use `ignore_off` continue to work.

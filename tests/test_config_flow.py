@@ -13,18 +13,24 @@ from homeassistant.config_entries import SOURCE_IMPORT, ConfigFlowResult
 from homeassistant.const import CONF_BRIGHTNESS, CONF_LIGHTS, CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from PIL import Image
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.animated_scenes.animations import Animations
+from custom_components.animated_scenes.color_analysis import ColorAnalysisError
 from custom_components.animated_scenes.config_flow import (
     AnimatedScenesConfigFlow,
     AnimatedScenesOptionsFlowHandler,
+    _async_extract_uploaded_colors,
+    _extract_colors_from_upload,
+    _round_image_option,
 )
 from custom_components.animated_scenes.const import (
     ABORT_ACTIVITY_SENSOR_EXISTS,
     ABORT_IMPORT_INVALID,
     ABORT_IMPORT_SCENE_NAME_EXISTS,
+    COLOR_SELECTOR_IMAGE,
     COLOR_SELECTOR_RGB_UI,
     COLOR_SELECTOR_YAML,
     CONF_COLOR,
@@ -37,7 +43,9 @@ from custom_components.animated_scenes.const import (
     CONF_COLORS,
     CONF_ENTITY_TYPE,
     CONF_IGNORE_OFF,
+    CONF_IMAGE_FILE,
     CONF_INCLUDE_OFF,
+    CONF_NUM_COLORS,
     CONF_PLATFORM,
     CONF_TRANSITION,
     DEFAULT_BRIGHTNESS,
@@ -49,6 +57,8 @@ from custom_components.animated_scenes.const import (
     ERROR_BRIGHTNESS_NOT_INT_OR_RANGE,
     ERROR_COLORS_IS_BLANK,
     ERROR_COLORS_MALFORMED,
+    ERROR_IMAGE_ANALYSIS_FAILED,
+    ERROR_IMAGE_NOT_ENOUGH_COLORS,
     ERROR_PRIORITY_NOT_INT,
     ERROR_SCENE_NAME_BLANK,
     ERROR_SCENE_NAME_EXISTS,
@@ -1245,3 +1255,162 @@ async def test_options_rename_stores_trimmed_name(hass: HomeAssistant) -> None:
     assert entry.data[CONF_NAME] == "New"
     assert entry.title == "New"
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+EXTRACTED_COLORS = [
+    {
+        "color_type": "rgb_color",
+        "color": [255, 0, 0],
+        "one_change_per_tick": True,
+        "weight": 60.0,
+    },
+    {
+        "color_type": "rgb_color",
+        "color": [0, 0, 255],
+        "one_change_per_tick": True,
+        "weight": 40.0,
+    },
+]
+
+
+def _image_upload(file_id: str = "11111111-1111-1111-1111-111111111111") -> dict[str, object]:
+    """Return image-step input with a FileSelector-shaped upload id."""
+    return {CONF_IMAGE_FILE: file_id, CONF_NUM_COLORS: 8}
+
+
+async def test_image_extraction_prefills_yaml_and_creates_entry(hass: HomeAssistant) -> None:
+    """Extract colors from an upload, review them as YAML, then create the scene."""
+    flow = AnimatedScenesConfigFlow()
+    flow.hass = hass
+    scene_input = _scene_input("Sunset")
+    scene_input[CONF_COLOR_SELECTOR_MODE] = COLOR_SELECTOR_IMAGE
+
+    scene_result = await flow.async_step_scene(scene_input)
+    with patch(
+        "custom_components.animated_scenes.config_flow._async_extract_uploaded_colors",
+        new=AsyncMock(return_value=(EXTRACTED_COLORS, None)),
+    ):
+        yaml_form = await flow.async_step_color_image(_image_upload())
+    result = await flow.async_step_color_yaml({CONF_COLORS: EXTRACTED_COLORS})
+
+    assert scene_result["step_id"] == "color_image"
+    assert yaml_form["step_id"] == "color_yaml"
+    assert yaml_form["description_placeholders"] is not None
+    assert "#ff0000" in yaml_form["description_placeholders"]["extracted_summary"]
+    assert result["type"] == "create_entry"
+    assert result["data"][CONF_COLORS] == EXTRACTED_COLORS
+    assert result["data"][CONF_COLOR_SELECTOR_MODE] == COLOR_SELECTOR_YAML
+
+
+async def test_image_extraction_shows_analysis_error(hass: HomeAssistant) -> None:
+    """Stay on the image step when extraction fails."""
+    flow = AnimatedScenesConfigFlow()
+    flow.hass = hass
+    scene_input = _scene_input("Sunset")
+    scene_input[CONF_COLOR_SELECTOR_MODE] = COLOR_SELECTOR_IMAGE
+    await flow.async_step_scene(scene_input)
+
+    with patch(
+        "custom_components.animated_scenes.config_flow._async_extract_uploaded_colors",
+        new=AsyncMock(return_value=(None, ERROR_IMAGE_ANALYSIS_FAILED)),
+    ):
+        result = await flow.async_step_color_image(_image_upload())
+
+    assert result["type"] == "form"
+    assert result["step_id"] == "color_image"
+    assert result["errors"] == {"base": ERROR_IMAGE_ANALYSIS_FAILED}
+
+
+async def test_options_image_extraction_replaces_yaml_colors(hass: HomeAssistant) -> None:
+    """Replace an existing YAML palette by extracting colors from an image."""
+    flow, entry = _options_flow(hass)
+    scene_result = await flow.async_step_scene(
+        {
+            CONF_NAME: "Spooky",
+            CONF_LIGHTS: ["light.one"],
+            CONF_COLOR_SELECTOR_MODE: COLOR_SELECTOR_IMAGE,
+        }
+    )
+    with patch(
+        "custom_components.animated_scenes.config_flow._async_extract_uploaded_colors",
+        new=AsyncMock(return_value=(EXTRACTED_COLORS, None)),
+    ):
+        yaml_form = await flow.async_step_color_image(_image_upload())
+    result = await flow.async_step_color_yaml({CONF_COLORS: EXTRACTED_COLORS})
+    await hass.async_block_till_done()
+
+    assert scene_result["step_id"] == "color_image"
+    assert yaml_form["step_id"] == "color_yaml"
+    assert result["type"] == "create_entry"
+    assert entry.data[CONF_COLORS] == EXTRACTED_COLORS
+    assert entry.data[CONF_COLOR_SELECTOR_MODE] == COLOR_SELECTOR_YAML
+    assert entry.data[CONF_COLOR_RGB_DICT] == {}
+
+
+def test_image_error_keys_have_translations() -> None:
+    """Give image-extraction failures user-facing text in config and options."""
+    translations = json.loads(TRANSLATIONS_PATH.read_text(encoding="utf-8"))
+
+    for section in ("config", "options"):
+        errors = translations[section]["error"]
+        assert ERROR_IMAGE_ANALYSIS_FAILED in errors
+        assert ERROR_IMAGE_NOT_ENOUGH_COLORS in errors
+        assert "color_image" in translations[section]["step"]
+
+
+@pytest.mark.parametrize(
+    ("value", "fallback", "expected"),
+    [(8.4, 8, 8), (None, 8, 8), ("nope", 8, 8)],
+    ids=["float", "missing", "invalid"],
+)
+def test_round_image_option(value: object, fallback: int, expected: int) -> None:
+    """Round NumberSelector values and fall back when rounding fails."""
+    assert _round_image_option(value, fallback) == expected
+
+
+async def test_async_extract_uploaded_colors_returns_colors(hass: HomeAssistant) -> None:
+    """Return extracted colors when the uploaded file analyzes successfully."""
+    with patch(
+        "custom_components.animated_scenes.config_flow._extract_colors_from_upload",
+        return_value=EXTRACTED_COLORS,
+    ):
+        colors, error = await _async_extract_uploaded_colors(hass, _image_upload())
+
+    assert error is None
+    assert colors == EXTRACTED_COLORS
+
+
+async def test_async_extract_uploaded_colors_maps_errors(hass: HomeAssistant) -> None:
+    """Map analysis and I/O failures onto config-flow error keys."""
+    upload = _image_upload()
+    with patch(
+        "custom_components.animated_scenes.config_flow._extract_colors_from_upload",
+        side_effect=ColorAnalysisError("none", reason=ERROR_IMAGE_NOT_ENOUGH_COLORS),
+    ):
+        colors, error = await _async_extract_uploaded_colors(hass, upload)
+    assert colors is None
+    assert error == ERROR_IMAGE_NOT_ENOUGH_COLORS
+
+    with patch(
+        "custom_components.animated_scenes.config_flow._extract_colors_from_upload",
+        side_effect=OSError("missing"),
+    ):
+        colors, error = await _async_extract_uploaded_colors(hass, upload)
+    assert colors is None
+    assert error == ERROR_IMAGE_ANALYSIS_FAILED
+
+
+def test_extract_colors_from_upload_reads_file(hass: HomeAssistant, tmp_path: Path) -> None:
+    """Analyze the uploaded path yielded by process_uploaded_file."""
+    image_path = tmp_path / "red.png"
+    Image.new("RGB", (20, 20), (255, 0, 0)).save(image_path)
+
+    with patch(
+        "custom_components.animated_scenes.config_flow.process_uploaded_file"
+    ) as process_uploaded_file:
+        process_uploaded_file.return_value.__enter__.return_value = image_path
+        colors = _extract_colors_from_upload(hass, "file-id", 2, 50, 30)
+
+    assert colors
+    assert colors[0]["color_type"] == "rgb_color"
+    process_uploaded_file.assert_called_once_with(hass, "file-id")

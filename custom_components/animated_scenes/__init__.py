@@ -5,18 +5,25 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.helpers.typing import ConfigType
 
 from .animations import Animations, get_manager
 from .const import CONF_ENTITY_TYPE, DOMAIN, ENTITY_ACTIVITY_SENSOR, ENTITY_SCENE
 from .scene_config import (
     ADD_LIGHTS_TO_ANIMATION_SERVICE_SCHEMA,
+    EXTRACT_COLORS_SERVICE_SCHEMA,
     REMOVE_LIGHTS_SERVICE_SCHEMA,
     START_SERVICE_SCHEMA,
     STOP_SERVICE_SCHEMA,
 )
-from .service import add_lights_to_animation, remove_lights, start_animation, stop_animation
+from .service import (
+    add_lights_to_animation,
+    extract_colors,
+    remove_lights,
+    start_animation,
+    stop_animation,
+)
 
 _LOGGER: logging.Logger = logging.getLogger(__name__)
 
@@ -24,9 +31,9 @@ _LOGGER: logging.Logger = logging.getLogger(__name__)
 async def async_setup(hass: HomeAssistant, _: ConfigType) -> bool:
     """Set up the Animated Scenes integration.
 
-    This registers the integration services (start/stop animations and
-    add/remove lights) and creates the shared Animations manager used
-    by the platforms.
+    This registers the integration services (start/stop animations,
+    add/remove lights, and extract colors from an image) and creates the
+    shared Animations manager used by the platforms.
 
     Args:
         hass: The Home Assistant instance.
@@ -61,6 +68,13 @@ async def async_setup(hass: HomeAssistant, _: ConfigType) -> bool:
         "add_lights_to_animation",
         partial(add_lights_to_animation, manager),
         schema=ADD_LIGHTS_TO_ANIMATION_SERVICE_SCHEMA,  # type: ignore[arg-type, unused-ignore]
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "extract_colors_from_image",
+        extract_colors,
+        schema=EXTRACT_COLORS_SERVICE_SCHEMA,  # type: ignore[arg-type, unused-ignore]
+        supports_response=SupportsResponse.ONLY,
     )
     return True
 

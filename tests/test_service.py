@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Any, cast
+
 from homeassistant.const import CONF_NAME
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
+from PIL import Image
 import pytest
 from pytest_homeassistant_custom_component.common import async_test_home_assistant
 import voluptuous as vol
 
 from custom_components.animated_scenes import async_setup
 from custom_components.animated_scenes.const import (
+    CONF_COLORS,
+    CONF_IMAGE_PATH,
     CONF_LIGHTS,
+    CONF_NUM_COLORS,
     DOMAIN,
     EVENT_NAME_CHANGE,
     EVENT_STATE_STARTED,
@@ -316,3 +324,115 @@ async def test_removing_last_light_fires_stopped_then_updated(hass: HomeAssistan
     await hass.async_block_till_done()
 
     assert events == [("Spooky", EVENT_STATE_STOPPED), ("Spooky", EVENT_STATE_UPDATED)]
+
+
+async def test_extract_colors_from_image_returns_palette(
+    hass: HomeAssistant, tmp_path: Path
+) -> None:
+    """Return YAML-shaped colors from a photo stored under the config directory."""
+    await async_setup(hass, {})
+    image_path = tmp_path / "primaries.png"
+    image = Image.new("RGB", (150, 150), (255, 0, 0))
+    for x in range(75, 150):
+        for y in range(150):
+            image.putpixel((x, y), (0, 0, 255))
+    image.save(image_path)
+
+    response = await hass.services.async_call(
+        DOMAIN,
+        "extract_colors_from_image",
+        {CONF_IMAGE_PATH: str(image_path), CONF_NUM_COLORS: 2},
+        blocking=True,
+        return_response=True,
+    )
+
+    assert response is not None
+    colors = cast("list[dict[str, Any]]", response[CONF_COLORS])
+    assert response["count"] == 2
+    assert len(colors) == 2
+    assert all(color["color_type"] == "rgb_color" for color in colors)
+
+
+async def test_extract_colors_from_relative_config_path(
+    hass: HomeAssistant,
+) -> None:
+    """Resolve image paths relative to the Home Assistant config directory."""
+    await async_setup(hass, {})
+    image_dir = Path(hass.config.config_dir) / "www"
+    image_dir.mkdir(exist_ok=True)
+    Image.new("RGB", (40, 40), (0, 255, 0)).save(image_dir / "green.png")
+
+    response = await hass.services.async_call(
+        DOMAIN,
+        "extract_colors_from_image",
+        {CONF_IMAGE_PATH: "www/green.png", CONF_NUM_COLORS: 2},
+        blocking=True,
+        return_response=True,
+    )
+
+    assert response is not None
+    colors = cast("list[dict[str, Any]]", response[CONF_COLORS])
+    count = response["count"]
+    assert isinstance(count, int)
+    assert count >= 1
+    assert colors[0]["color"][1] > 200
+
+
+async def test_extract_colors_from_image_rejects_missing_file(hass: HomeAssistant) -> None:
+    """Reject a path that does not exist before analysis runs."""
+    await async_setup(hass, {})
+
+    with pytest.raises(ServiceValidationError, match="Image not found"):
+        await hass.services.async_call(
+            DOMAIN,
+            "extract_colors_from_image",
+            {CONF_IMAGE_PATH: "missing.png"},
+            blocking=True,
+            return_response=True,
+        )
+
+
+async def test_extract_colors_from_image_rejects_directory(hass: HomeAssistant) -> None:
+    """Reject a path that exists but is not an image file."""
+    await async_setup(hass, {})
+
+    with pytest.raises(ServiceValidationError, match="Image not found"):
+        await hass.services.async_call(
+            DOMAIN,
+            "extract_colors_from_image",
+            {CONF_IMAGE_PATH: hass.config.config_dir},
+            blocking=True,
+            return_response=True,
+        )
+
+
+async def test_extract_colors_from_image_rejects_gray_image(
+    hass: HomeAssistant, tmp_path: Path
+) -> None:
+    """Reject an image whose remaining colors are all too dark or gray."""
+    await async_setup(hass, {})
+    image_path = tmp_path / "gray.png"
+    Image.new("RGB", (20, 20), (10, 10, 10)).save(image_path)
+
+    with pytest.raises(ServiceValidationError, match="No colors passed"):
+        await hass.services.async_call(
+            DOMAIN,
+            "extract_colors_from_image",
+            {CONF_IMAGE_PATH: str(image_path), CONF_NUM_COLORS: 2},
+            blocking=True,
+            return_response=True,
+        )
+
+
+async def test_extract_colors_from_image_rejects_malformed_data(hass: HomeAssistant) -> None:
+    """Reject an extract-colors call that omits the image path."""
+    await async_setup(hass, {})
+
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN,
+            "extract_colors_from_image",
+            {},
+            blocking=True,
+            return_response=True,
+        )

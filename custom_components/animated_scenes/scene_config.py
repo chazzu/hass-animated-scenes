@@ -49,7 +49,11 @@ from .const import (
     CONF_COLORS,
     CONF_ENTITY_TYPE,
     CONF_IGNORE_OFF,
+    CONF_IMAGE_PATH,
     CONF_INCLUDE_OFF,
+    CONF_MIN_SATURATION,
+    CONF_MIN_VALUE,
+    CONF_NUM_COLORS,
     CONF_PLATFORM,
     CONF_PRIORITY,
     CONF_RESTORE,
@@ -66,6 +70,9 @@ from .const import (
     DEFAULT_COLOR_ONE_CHANGE_PER_TICK,
     DEFAULT_COLOR_WEIGHT,
     DEFAULT_INCLUDE_OFF,
+    DEFAULT_MIN_SATURATION,
+    DEFAULT_MIN_VALUE,
+    DEFAULT_NUM_COLORS,
     DEFAULT_PRIORITY,
     DEFAULT_RESTORE,
     DEFAULT_RESTORE_POWER,
@@ -79,6 +86,8 @@ from .const import (
     ERROR_MUST_SELECT_LIGHTS,
     ERROR_PRIORITY_NOT_INT,
     ERROR_TRANSITION_NOT_INT_OR_RANGE,
+    NUM_COLORS_MAX,
+    NUM_COLORS_MIN,
     PRIORITY_MAX,
     PRIORITY_MIN,
     TRANSITION_MAX,
@@ -548,6 +557,20 @@ REMOVE_LIGHTS_SERVICE_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_LIGHTS): cv.entity_ids,
         vol.Optional(CONF_SKIP_RESTORE, default=False): bool,
+    }
+)
+EXTRACT_COLORS_SERVICE_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_IMAGE_PATH): cv.string,
+        vol.Optional(CONF_NUM_COLORS, default=DEFAULT_NUM_COLORS): vol.All(
+            vol.Coerce(int), vol.Range(min=NUM_COLORS_MIN, max=NUM_COLORS_MAX)
+        ),
+        vol.Optional(CONF_MIN_VALUE, default=DEFAULT_MIN_VALUE): vol.All(
+            vol.Coerce(int), vol.Range(min=0, max=100)
+        ),
+        vol.Optional(CONF_MIN_SATURATION, default=DEFAULT_MIN_SATURATION): vol.All(
+            vol.Coerce(int), vol.Range(min=0, max=100)
+        ),
     }
 )
 
