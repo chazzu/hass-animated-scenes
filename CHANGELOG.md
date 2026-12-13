@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
   - Adds redacted diagnostics, updated documentation, and brand assets
   - Adds a full regression test suite
   - Updates GitHub Actions, linting, and release tooling
+- Renamed `ignore_off` to `include_off` in the editor, service fields, and documentation. Existing scenes and service calls that use `ignore_off` continue to work.
 
 ### Breaking Changes
 

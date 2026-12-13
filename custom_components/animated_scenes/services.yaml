@@ -60,9 +60,9 @@ start_animation:
       default: "1"
       selector:
         text:
-    ignore_off:
-      name: Ignore if Off
-      description: If a light in the animation list is off, turn it on.
+    include_off:
+      name: Include Lights That Are Off
+      description: When enabled, lights that are off are included in the animation and turned on. When disabled, off lights are skipped. The previous name, ignore_off, is still accepted and means the same thing.
       example: True
       required: False
       default: True
