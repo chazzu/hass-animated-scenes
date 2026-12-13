@@ -49,9 +49,9 @@ id = "mypy"
 language_version = "python3.14"
 args = ["--config-file=pyproject.toml"]
 additional_dependencies = [
-  "homeassistant-stubs",
-  "pytest",
-  "pytest-homeassistant-custom-component",
+  "homeassistant-stubs==2026.10.0",
+  "pytest==9.0.3",
+  "pytest-homeassistant-custom-component==0.13.375",
   "types-cffi",
   "types-PyMySQL",
   "types-pyRFC3339",
