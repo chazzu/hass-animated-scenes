@@ -24,6 +24,8 @@ from custom_components.animated_scenes.const import (
     CONF_COLOR_RGB_DICT,
     CONF_COLOR_SELECTOR_MODE,
     CONF_COLORS,
+    CONF_IGNORE_OFF,
+    CONF_INCLUDE_OFF,
     DOMAIN,
     EVENT_NAME_CHANGE,
     EVENT_STATE_STARTED,
@@ -54,7 +56,7 @@ def _switch_config() -> dict[str, object]:
         "colors": {},
         CONF_COLOR_SELECTOR_MODE: COLOR_SELECTOR_RGB_UI,
         CONF_COLOR_RGB_DICT: {"one": {"color": [255, 0, 0], "brightness": 255, "weight": 10}},
-        "ignore_off": True,
+        "include_off": True,
         "restore": True,
         "restore_power": False,
         "brightness": 255,
@@ -131,6 +133,21 @@ def test_switch_extra_state_attributes_use_runtime_config(hass: HomeAssistant) -
             "color_type": "rgb_color",
         }
     ]
+    assert switch.extra_state_attributes[CONF_INCLUDE_OFF] is True
+    assert switch.extra_state_attributes[CONF_IGNORE_OFF] is True
+
+
+def test_switch_extra_state_attributes_map_legacy_ignore_off(hass: HomeAssistant) -> None:
+    """Expose include_off from a stored ignore_off value, plus the old name."""
+    config = _switch_config()
+    config.pop(CONF_INCLUDE_OFF, None)
+    config[CONF_IGNORE_OFF] = False
+
+    switch = AnimatedSceneSwitch(hass, config, "entry-id")
+
+    assert switch.extra_state_attributes is not None
+    assert switch.extra_state_attributes[CONF_INCLUDE_OFF] is False
+    assert switch.extra_state_attributes[CONF_IGNORE_OFF] is False
 
 
 def test_switch_exposes_animated_scenes_device_info(hass: HomeAssistant) -> None:

@@ -61,7 +61,7 @@ To edit a scene later, open the scene entry from **Settings > Devices & Services
 | `transition` | How long each light transition takes, in seconds. |
 | `change_frequency` | How many seconds to wait between changes. Use a number or a range like `[2, 5]`, from `0.1` to `3600`. Use `0` to change the lights once and then stop. A range starting at `0` starts at `0.1` instead. |
 | `change_amount` | How many lights change each tick. Use a number, a range like `[1, 3]`, or `all`. |
-| `ignore_off` | When enabled, the animation ignores the current off state and includes those lights. When disabled, lights that are off are skipped. |
+| `include_off` | When enabled, lights that are off are included in the animation and turned on. When disabled, off lights are skipped. Existing scenes and service calls may still use `ignore_off`; that name continues to work and means the same thing. |
 | `restore` | Restore previous light state when the animation ends. |
 | `restore_power` | Turn lights that were originally off back off when restoring. |
 | `change_sequence` | Use colors in the listed order instead of choosing randomly. |
@@ -74,7 +74,7 @@ For fractional frequency and transition ranges, sampled times are rounded to ten
 
 Set `change_frequency: 0` to change the lights once and then stop. Normal restore settings still apply: with `restore: true`, the lights immediately return to their previous settings, and `restore_power` controls whether lights that were off turn back off. Set `restore: false` to keep the new colors.
 
-When a higher-priority scene stops, or a higher-priority one-shot scene (`change_frequency: 0`) finishes, the light is handed back to the lower-priority running scene, which requests its color immediately. For each light, Animated Scenes waits for the previous light service call to finish before applying a handoff or restore. While a call is pending, periodic updates for that light are skipped. If the call is still pending after 30 seconds, Animated Scenes logs one warning with the light’s entity ID and continues waiting. If the light is off and the returning scene has `ignore_off: false`, it stays off. On the next turn-on, the returning scene applies its handoff color once, even when `animate_color` is disabled.
+When a higher-priority scene stops, or a higher-priority one-shot scene (`change_frequency: 0`) finishes, the light is handed back to the lower-priority running scene, which requests its color immediately. For each light, Animated Scenes waits for the previous light service call to finish before applying a handoff or restore. While a call is pending, periodic updates for that light are skipped. If the call is still pending after 30 seconds, Animated Scenes logs one warning with the light’s entity ID and continues waiting. If the light is off and the returning scene has `include_off: false`, it stays off. On the next turn-on, the returning scene applies its handoff color once, even when `animate_color` is disabled.
 
 ## Color Configuration
 

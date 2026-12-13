@@ -16,12 +16,14 @@ from custom_components.animated_scenes.const import (
     CONF_COLOR_RGB_DICT,
     CONF_COLORS,
     CONF_ENTITY_TYPE,
+    CONF_IGNORE_OFF,
+    CONF_INCLUDE_OFF,
     CONF_PRIORITY,
     CONF_TRANSITION,
     DEFAULT_ANIMATE_BRIGHTNESS,
     DEFAULT_ANIMATE_COLOR,
     DEFAULT_CHANGE_SEQUENCE,
-    DEFAULT_IGNORE_OFF,
+    DEFAULT_INCLUDE_OFF,
     DEFAULT_PRIORITY,
     DEFAULT_RESTORE,
     DEFAULT_RESTORE_POWER,
@@ -71,10 +73,47 @@ def test_normalize_scene_input_adds_defaults() -> None:
     assert result["animate_brightness"] is DEFAULT_ANIMATE_BRIGHTNESS
     assert result["animate_color"] is DEFAULT_ANIMATE_COLOR
     assert result["change_sequence"] is DEFAULT_CHANGE_SEQUENCE
-    assert result["ignore_off"] is DEFAULT_IGNORE_OFF
+    assert result["include_off"] is DEFAULT_INCLUDE_OFF
     assert result["priority"] == DEFAULT_PRIORITY
     assert result["restore"] is DEFAULT_RESTORE
     assert result["restore_power"] is DEFAULT_RESTORE_POWER
+
+
+@pytest.mark.parametrize("legacy_value", [True, False], ids=["on", "off"])
+def test_normalize_scene_input_maps_ignore_off_to_include_off(legacy_value: bool) -> None:
+    """Keep existing ignore_off scenes working under the include_off name."""
+    data = _base_input()
+    data[CONF_IGNORE_OFF] = legacy_value
+
+    result = normalize_scene_input(data)
+
+    assert result[CONF_INCLUDE_OFF] is legacy_value
+    assert CONF_IGNORE_OFF not in result
+
+
+def test_normalize_scene_input_prefers_include_off_when_both_keys_are_present() -> None:
+    """Keep the canonical key when a payload still includes the legacy name."""
+    data = _base_input()
+    data[CONF_INCLUDE_OFF] = False
+    data[CONF_IGNORE_OFF] = True
+
+    result = normalize_scene_input(data)
+
+    assert result[CONF_INCLUDE_OFF] is False
+    assert CONF_IGNORE_OFF not in result
+
+
+@pytest.mark.parametrize("legacy_value", [True, False], ids=["on", "off"])
+def test_validate_start_service_data_accepts_ignore_off_alias(legacy_value: bool) -> None:
+    """Accept ignore_off on start_animation and store it as include_off."""
+    data = normalize_scene_input(_base_input())
+    data.pop(CONF_INCLUDE_OFF, None)
+    data[CONF_IGNORE_OFF] = legacy_value
+
+    result = validate_start_service_data(data)
+
+    assert result[CONF_INCLUDE_OFF] is legacy_value
+    assert CONF_IGNORE_OFF not in result
 
 
 def test_normalize_scene_input_accepts_fractional_timing_values() -> None:

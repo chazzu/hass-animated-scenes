@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import copy
 import math
 from typing import Any
@@ -49,6 +49,7 @@ from .const import (
     CONF_COLORS,
     CONF_ENTITY_TYPE,
     CONF_IGNORE_OFF,
+    CONF_INCLUDE_OFF,
     CONF_PLATFORM,
     CONF_PRIORITY,
     CONF_RESTORE,
@@ -64,7 +65,7 @@ from .const import (
     DEFAULT_COLOR_NEARBY_COLORS,
     DEFAULT_COLOR_ONE_CHANGE_PER_TICK,
     DEFAULT_COLOR_WEIGHT,
-    DEFAULT_IGNORE_OFF,
+    DEFAULT_INCLUDE_OFF,
     DEFAULT_PRIORITY,
     DEFAULT_RESTORE,
     DEFAULT_RESTORE_POWER,
@@ -93,7 +94,7 @@ SCENE_DEFAULTS: dict[str, Any] = {
     CONF_CHANGE_SEQUENCE: DEFAULT_CHANGE_SEQUENCE,
     CONF_RESTORE: DEFAULT_RESTORE,
     CONF_RESTORE_POWER: DEFAULT_RESTORE_POWER,
-    CONF_IGNORE_OFF: DEFAULT_IGNORE_OFF,
+    CONF_INCLUDE_OFF: DEFAULT_INCLUDE_OFF,
     CONF_TRANSITION: DEFAULT_TRANSITION,
     CONF_PRIORITY: DEFAULT_PRIORITY,
 }
@@ -145,6 +146,45 @@ def scene_name_exists(hass: HomeAssistant, name: str, exclude_entry_id: str | No
     )
 
 
+def resolve_include_off(config: Mapping[str, Any], default: bool = DEFAULT_INCLUDE_OFF) -> bool:
+    """Return include_off, falling back to the legacy ignore_off key.
+
+    Args:
+        config: Scene, service, or config-entry data.
+        default: Value used when neither key is present.
+
+    Returns:
+        Whether off lights are included in the animation.
+
+    """
+    if CONF_INCLUDE_OFF in config:
+        return bool(config[CONF_INCLUDE_OFF])
+    if CONF_IGNORE_OFF in config:
+        return bool(config[CONF_IGNORE_OFF])
+    return default
+
+
+def apply_include_off_alias(config: dict[str, Any]) -> dict[str, Any]:
+    """Map legacy ignore_off onto include_off and drop the old key.
+
+    Existing scenes and service calls may still send ``ignore_off``. The
+    canonical key is ``include_off``, with the same meaning: when true, off
+    lights are included and turned on.
+
+    Args:
+        config: Mutable scene, service, or YAML data.
+
+    Returns:
+        The same mapping, with ``include_off`` set when a legacy value was
+        present.
+
+    """
+    if CONF_INCLUDE_OFF not in config and CONF_IGNORE_OFF in config:
+        config[CONF_INCLUDE_OFF] = config[CONF_IGNORE_OFF]
+    config.pop(CONF_IGNORE_OFF, None)
+    return config
+
+
 def runtime_scene_config(data: dict[str, Any]) -> dict[str, Any]:
     """Return scene data without the keys that only describe the config entry.
 
@@ -152,10 +192,13 @@ def runtime_scene_config(data: dict[str, Any]) -> dict[str, Any]:
         data: Config-entry or flow scene data.
 
     Returns:
-        A shallow copy of ``data`` without ``ENTRY_ONLY_KEYS``.
+        A shallow copy of ``data`` without ``ENTRY_ONLY_KEYS``, with
+        ``ignore_off`` mapped to ``include_off``.
 
     """
-    return {key: value for key, value in data.items() if key not in ENTRY_ONLY_KEYS}
+    return apply_include_off_alias(
+        {key: value for key, value in data.items() if key not in ENTRY_ONLY_KEYS}
+    )
 
 
 def _safe_coerce(target: type[float | int]) -> Callable[[Any], float | int]:
@@ -399,7 +442,7 @@ def validate_start_service_weights(data: dict[str, Any]) -> dict[str, Any]:
 
 START_SERVICE_CONFIG = {
     vol.Required(CONF_NAME): cv.string,
-    vol.Optional(CONF_IGNORE_OFF, default=DEFAULT_IGNORE_OFF): bool,
+    vol.Optional(CONF_INCLUDE_OFF, default=DEFAULT_INCLUDE_OFF): bool,
     vol.Optional(CONF_RESTORE, default=DEFAULT_RESTORE): bool,
     vol.Optional(CONF_RESTORE_POWER, default=DEFAULT_RESTORE_POWER): bool,
     vol.Optional(CONF_BRIGHTNESS, default=DEFAULT_BRIGHTNESS): BRIGHTNESS_RANGE_SCHEMA,
@@ -488,7 +531,11 @@ START_SERVICE_CONFIG = {
     ),
 }
 
-START_SERVICE_SCHEMA = vol.All(vol.Schema(START_SERVICE_CONFIG), validate_start_service_weights)
+START_SERVICE_SCHEMA = vol.All(
+    apply_include_off_alias,
+    vol.Schema(START_SERVICE_CONFIG),
+    validate_start_service_weights,
+)
 STOP_SERVICE_SCHEMA = vol.Schema({vol.Required(CONF_NAME): cv.string})
 ADD_LIGHTS_TO_ANIMATION_SERVICE_SCHEMA = vol.Schema(
     {
@@ -635,7 +682,7 @@ def is_int_list_or_all(
 
 def normalize_scene_input(data: dict[str, Any]) -> dict[str, Any]:
     """Normalize config-flow or service scene data and raise vol.Invalid on errors."""
-    normalized = dict(data)
+    normalized = apply_include_off_alias(dict(data))
     for key, default in SCENE_DEFAULTS.items():
         normalized.setdefault(key, default)
 

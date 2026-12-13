@@ -75,7 +75,7 @@ def _animation_config(name: str, lights: list[str], priority: int = 0) -> dict[s
         "name": name,
         "lights": lights,
         "colors": [{"color_type": "rgb_color", "color": (255, 0, 0)}],
-        "ignore_off": True,
+        "include_off": True,
         "restore": True,
         "restore_power": False,
         "brightness": 255,
@@ -311,12 +311,12 @@ async def test_add_lights_to_animation_resolves_renamed_switch_by_config_entry(
 
 
 async def test_add_lights_tracks_only_lights_that_become_active(hass: HomeAssistant) -> None:
-    """Exclude missing and ignored-off additions from light ownership."""
+    """Exclude missing lights and off lights when include_off is disabled."""
     manager = _runtime_manager(hass)
     register_light_services(hass)
     hass.states.async_set("light.one", "on", LIGHT_ON)
     hass.states.async_set("light.off", "off")
-    animation = await _start(manager, "Spooky", ["light.one"], ignore_off=False)
+    animation = await _start(manager, "Spooky", ["light.one"], include_off=False)
     new_lights = {CONF_NAME: "Spooky", CONF_LIGHTS: ["light.missing", "light.off"]}
 
     await manager.add_lights_to_animation(new_lights)
@@ -470,19 +470,19 @@ async def test_one_shot_release_honors_restore_setting(
 
 
 async def test_start_tracks_only_active_lights_across_restart(hass: HomeAssistant) -> None:
-    """Avoid ownership for missing and ignored-off configured lights."""
+    """Avoid ownership for missing lights and off lights when include_off is disabled."""
     manager = _runtime_manager(hass)
     register_light_services(hass)
     hass.states.async_set("light.active", "on", LIGHT_ON)
     hass.states.async_set("light.off", "off")
     lights = ["light.active", "light.off", "light.missing"]
 
-    await _start(manager, "Spooky", list(lights), ignore_off=False)
+    await _start(manager, "Spooky", list(lights), include_off=False)
     assert set(manager.light_owner) == {"light.active"}
 
     await manager.stop({CONF_NAME: "Spooky"})
     hass.states.async_set("light.off", "on", LIGHT_ON)
-    await _start(manager, "Spooky", list(lights), ignore_off=False)
+    await _start(manager, "Spooky", list(lights), include_off=False)
 
     assert set(manager.light_owner) == {"light.active", "light.off"}
     await manager.stop({CONF_NAME: "Spooky"})
@@ -1032,11 +1032,11 @@ async def test_priority_handoff_applies_color_then_restores_original(
 
 
 @pytest.mark.parametrize("animate_color", [True, False])
-async def test_priority_handoff_skips_off_light_for_ignore_off_owner(
+async def test_priority_handoff_skips_off_light_when_include_off_is_false(
     hass: HomeAssistant,
     animate_color: bool,
 ) -> None:
-    """Keep a handed-off light off when its new owner ignores off lights."""
+    """Keep a handed-off light off when its new owner does not include off lights."""
     manager = _runtime_manager(hass)
     calls = register_light_services(hass)
     hass.states.async_set("light.one", "on", LIGHT_ON)
@@ -1045,7 +1045,7 @@ async def test_priority_handoff_skips_off_light_for_ignore_off_owner(
         "Low",
         ["light.one"],
         priority=1,
-        ignore_off=False,
+        include_off=False,
         animate_color=animate_color,
         colors=[{"color_type": "rgb_color", "color": (0, 255, 0)}],
     )
@@ -1402,7 +1402,7 @@ async def test_scene_start_respects_queued_power_restore(
                 name,
                 ["light.one"],
                 priority=priority,
-                ignore_off=False,
+                include_off=False,
                 restore=False,
                 colors=[{"color_type": "rgb_color", "color": color}],
             )
@@ -1821,13 +1821,44 @@ async def test_sequence_ticks_cycle_colors_in_configured_order(hass: HomeAssista
     await manager.stop({CONF_NAME: "Spooky"})
 
 
-async def test_ticks_skip_off_lights_when_ignore_off_is_false(hass: HomeAssistant) -> None:
+async def test_ticks_skip_off_lights_when_include_off_is_false(hass: HomeAssistant) -> None:
     """Leave a light that was turned off alone on later ticks."""
     manager = _runtime_manager(hass)
     calls = register_light_services(hass)
     for light in ("light.one", "light.two"):
         hass.states.async_set(light, "on", LIGHT_ON)
-    animation = await _start(manager, "Spooky", ["light.one", "light.two"], ignore_off=False)
+    animation = await _start(manager, "Spooky", ["light.one", "light.two"], include_off=False)
+    await hass.async_block_till_done()
+    hass.states.async_set("light.two", "off")
+    await hass.async_block_till_done()
+    calls.clear()
+
+    for _ in range(3):
+        await animation.update_lights()
+    await hass.async_block_till_done()
+
+    assert calls
+    assert {tuple(call["entity_id"]) for call in calls} == {("light.one",)}
+    await manager.stop({CONF_NAME: "Spooky"})
+
+
+async def test_ticks_skip_off_lights_when_legacy_ignore_off_is_false(
+    hass: HomeAssistant,
+) -> None:
+    """Keep ignore_off service data skipping lights that are off."""
+    manager = _runtime_manager(hass)
+    calls = register_light_services(hass)
+    for light in ("light.one", "light.two"):
+        hass.states.async_set(light, "on", LIGHT_ON)
+    config = {
+        **_animation_config("Spooky", ["light.one", "light.two"]),
+        "change_frequency": 3600,
+    }
+    config.pop("include_off")
+    config["ignore_off"] = False
+    await manager.start(config)
+    await asyncio.sleep(0)
+    animation = manager.animations["Spooky"]
     await hass.async_block_till_done()
     hass.states.async_set("light.two", "off")
     await hass.async_block_till_done()
@@ -1963,7 +1994,7 @@ async def test_restart_skipping_off_light_hands_it_to_lower_scene(hass: HomeAssi
     hass.states.async_set("light.one", "off", {})
     await hass.async_block_till_done()
 
-    await _start(manager, "High", ["light.one"], priority=100, ignore_off=False)
+    await _start(manager, "High", ["light.one"], priority=100, include_off=False)
     await hass.async_block_till_done()
     assert manager.light_owner["light.one"] is low
     calls.clear()

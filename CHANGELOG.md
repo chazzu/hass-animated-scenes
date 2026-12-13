@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- Renamed `ignore_off` to `include_off` in the editor, service fields, and documentation. Existing scenes and service calls that use `ignore_off` continue to work.
 - Modernized the runtime, validation, diagnostics, tests, and release tooling.
   - Upgrade: Requires Home Assistant 2026.3+. Back up Home Assistant before upgrading. Config entries migrate one way to version 2, so rolling back to version 2.1.1 may not recover the entries unless you restore the backup.
   - Defaults: New UI scenes use the same defaults as `start_animation` (`priority: 100`, `restore_power: true`, `change_amount: 1`).
