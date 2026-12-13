@@ -67,7 +67,7 @@ To edit a scene later, open the scene entry from **Settings > Devices & Services
 | `change_sequence` | Use colors in the listed order instead of choosing randomly. |
 | `brightness` | Brightness used only when `animate_brightness` is off. Use a single number from `0` to `255`. When `animate_brightness` is on, each color's own `brightness` is used instead (255 if the color has none). |
 | `animate_brightness` | Continue changing brightness while the animation runs. |
-| `animate_color` | Continue changing colors while the animation runs. If off, skip the color configuration step; brightness-only lights can omit a color list. |
+| `animate_color` | Continue changing colors while the animation runs. If off, colors are optional: leave them empty for brightness-only lights, or set a color to apply it once at startup. |
 | `lights` | The lights included in the animation. |
 
 For fractional frequency and transition ranges, sampled times are rounded to tenths of a second and kept within the configured bounds.
@@ -153,7 +153,7 @@ Lights that only support brightness can be animated without a color list.
 
 - Turn **Animate Brightness** on and **Animate Color** off.
 - Set **Brightness** to a range such as `[40, 220]`.
-- The color configuration step is skipped. Existing color on the lights is left unchanged.
+- The color configuration step is still shown. Leave colors empty to keep the lights' existing color; any color you set is applied once at startup.
 
 The same setup works from the start service:
 

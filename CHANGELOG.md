@@ -7,8 +7,9 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - Brightness-only (monochromatic) lights can be animated without configuring colors.
-  Disable Animate Color to skip the color step and pulse brightness from the scene
-  brightness range. Color attributes are also omitted for lights that do not support
+  Disable Animate Color to leave the color step empty and pulse brightness from the scene
+  brightness range. Colors can still be set on that step if you want them applied once at
+  startup. Color attributes are also omitted for lights that do not support
   color, so mixed groups of RGB lights and dimmers work together. Empty color lists
   no longer fail when Animate Color is off.
 
