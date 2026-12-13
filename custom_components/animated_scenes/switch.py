@@ -33,6 +33,7 @@ from .const import (
     CONF_COLOR_SELECTOR_MODE,
     CONF_COLORS,
     CONF_IGNORE_OFF,
+    CONF_INCLUDE_OFF,
     CONF_PLATFORM,
     CONF_PRIORITY,
     CONF_RESTORE,
@@ -47,6 +48,7 @@ from .const import (
 from .entity import integration_device_info
 from .scene_config import (
     START_SERVICE_CONFIG,
+    apply_include_off_alias,
     build_colors_from_rgb_dict,
     runtime_scene_config,
     scene_name_exists,
@@ -64,7 +66,7 @@ EXTRA_STATE_ATTRIBUTE_KEYS = (
     CONF_CHANGE_SEQUENCE,
     CONF_ANIMATE_BRIGHTNESS,
     CONF_ANIMATE_COLOR,
-    CONF_IGNORE_OFF,
+    CONF_INCLUDE_OFF,
     CONF_RESTORE,
     CONF_RESTORE_POWER,
     CONF_LIGHTS,
@@ -78,7 +80,9 @@ PLATFORM_SCHEMA_PART = vol.Schema(
 )
 
 PLATFORM_SCHEMA = vol.All(
-    PLATFORM_SCHEMA_PART.extend(START_SERVICE_CONFIG), validate_start_service_weights
+    apply_include_off_alias,
+    PLATFORM_SCHEMA_PART.extend(START_SERVICE_CONFIG),
+    validate_start_service_weights,
 )
 
 
@@ -214,7 +218,7 @@ class AnimatedSceneSwitch(SwitchEntity):
         The attributes expose the animation configuration options for
         inspection in the UI.
         """
-        return {
+        attributes = {
             key: (
                 self._animation_config[key]
                 if key in self._animation_config
@@ -222,6 +226,9 @@ class AnimatedSceneSwitch(SwitchEntity):
             )
             for key in EXTRA_STATE_ATTRIBUTE_KEYS
         }
+        # Keep the previous attribute name so templates keep working.
+        attributes[CONF_IGNORE_OFF] = attributes[CONF_INCLUDE_OFF]
+        return attributes
 
     @property
     def is_on(self) -> bool:

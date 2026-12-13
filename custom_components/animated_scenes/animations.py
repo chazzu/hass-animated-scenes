@@ -68,7 +68,7 @@ from .const import (
     CONF_COLOR_ONE_CHANGE_PER_TICK,
     CONF_COLOR_TYPE,
     CONF_COLORS,
-    CONF_IGNORE_OFF,
+    CONF_INCLUDE_OFF,
     CONF_PRIORITY,
     CONF_RESTORE,
     CONF_RESTORE_POWER,
@@ -246,7 +246,7 @@ class Animation:
         self._current_color_index: int = 0
         self._manager = manager
         self._hass = manager.hass
-        self._ignore_off: bool = config[CONF_IGNORE_OFF]
+        self._include_off: bool = config[CONF_INCLUDE_OFF]
         self._lights: list[str] = config[CONF_LIGHTS]
         self._deferred_initial: dict[str, LightAttributes] = {}
         self._light_status: dict[str, Any] = {}
@@ -316,7 +316,7 @@ class Animation:
     def add_light(self, entity_id: str) -> None:
         """Add a single light to this animation's active list.
 
-        The light is only added if it meets the configured "ignore off"
+        The light is only added if it meets the configured include-off
         policy and is not already present.
 
         Args:
@@ -334,7 +334,7 @@ class Animation:
             return
         if entity_id not in self._active_lights and (
             state.state != "off"
-            or self._ignore_off
+            or self._include_off
             or self._manager.has_pending_restore_on(entity_id)
         ):
             self._active_lights.append(entity_id)
@@ -728,11 +728,11 @@ class Animation:
     def pick_lights(self, change_amount: int) -> list[str]:
         """Return a list of lights to change this tick.
 
-        If `ignore_off` is disabled the method filters out lights that are
+        If `include_off` is disabled the method filters out lights that are
         currently off when selecting a random subset.
         """
         change_amount = max(0, min(change_amount, len(self._active_lights)))
-        if not self._ignore_off:
+        if not self._include_off:
             to_change: list = []
             randomized_list: list = sample(self._active_lights, k=change_amount)
             for light in randomized_list:
@@ -833,7 +833,7 @@ class Animation:
             # One-shots intentionally release ownership before their color finishes.
             if self._change_frequency and manager.get_animation_for_light(entity_id) is not self:
                 return
-            if not self._ignore_off or defer_if_off:
+            if not self._include_off or defer_if_off:
                 state = self._hass.states.get(entity_id)
                 if state is None or state.state == "off":
                     if initial and self._change_frequency:
@@ -1191,7 +1191,7 @@ class Animations:
 
         A restart releases its preserved lights without a handoff. When the
         replacement does not activate one of them (for example, it is off and
-        ``ignore_off`` is false), another scene that tracks the light must take
+        ``include_off`` is false), another scene that tracks the light must take
         ownership, or it would stop driving the light until it is restarted.
 
         Args:

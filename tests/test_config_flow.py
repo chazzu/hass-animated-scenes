@@ -36,6 +36,8 @@ from custom_components.animated_scenes.const import (
     CONF_COLOR_WEIGHT,
     CONF_COLORS,
     CONF_ENTITY_TYPE,
+    CONF_IGNORE_OFF,
+    CONF_INCLUDE_OFF,
     CONF_PLATFORM,
     CONF_TRANSITION,
     DEFAULT_BRIGHTNESS,
@@ -1189,6 +1191,39 @@ async def test_options_scene_form_fields_have_labels(hass: HomeAssistant) -> Non
     assert data_schema is not None
     fields = {str(marker) for marker in data_schema.schema}
     assert fields <= set(labels)
+
+
+async def test_options_form_defaults_include_off_from_legacy_ignore_off(
+    hass: HomeAssistant,
+) -> None:
+    """Show the include_off toggle using a stored ignore_off value."""
+    flow, _ = _options_flow(hass, extra={CONF_IGNORE_OFF: False})
+
+    result = await flow.async_step_init()
+
+    data_schema = result["data_schema"]
+    assert data_schema is not None
+    for marker in data_schema.schema:
+        if getattr(marker, "schema", marker) == CONF_INCLUDE_OFF:
+            default = marker.default
+            value = default() if callable(default) else default
+            assert value is False
+            return
+    raise AssertionError("include_off is missing from the options schema")
+
+
+async def test_yaml_import_maps_ignore_off_to_include_off(hass: HomeAssistant) -> None:
+    """Import a legacy YAML scene that still uses ignore_off."""
+    config = _yaml_scene(ignore_off=False)
+
+    assert config[CONF_INCLUDE_OFF] is False
+    assert CONF_IGNORE_OFF not in config
+
+    result = await _import_yaml_scene(hass, config)
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_INCLUDE_OFF] is False
+    assert CONF_IGNORE_OFF not in result["data"]
 
 
 async def test_options_rename_stores_trimmed_name(hass: HomeAssistant) -> None:
