@@ -21,7 +21,7 @@ jobs:
       # For details, refer to https://securitylab.github.com/research/github-actions-preventing-pwn-requests/
       - name: Resolve pull request for coverage run
         id: resolve
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             const workflowRun = context.payload.workflow_run;
@@ -99,7 +99,7 @@ jobs:
     steps:
       - name: Check coverage comment eligibility
         id: coverage_eligibility
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           PR_NUMBER: ${{ needs.resolve_pull_request.outputs.pr_number }}
         with:
@@ -151,7 +151,7 @@ jobs:
 
       - name: Publish coverage comment to resolved PR
         if: steps.coverage_eligibility.outputs.should_post == 'true'
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           PR_NUMBER: ${{ needs.resolve_pull_request.outputs.pr_number }}
           COMMENT_FILE: ${{ runner.temp }}/coverage-comment/python-coverage-comment-action.txt
