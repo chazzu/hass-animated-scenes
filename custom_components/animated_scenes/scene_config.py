@@ -75,6 +75,7 @@ from .const import (
     ERROR_BRIGHTNESS_NOT_INT_OR_RANGE,
     ERROR_CHANGE_AMOUNT_NOT_INT_OR_ALL,
     ERROR_CHANGE_FREQUENCY_NOT_INT_OR_RANGE,
+    ERROR_COLORS_IS_BLANK,
     ERROR_COLORS_MALFORMED,
     ERROR_MUST_SELECT_LIGHTS,
     ERROR_PRIORITY_NOT_INT,
@@ -422,6 +423,7 @@ def validate_start_service_weights(data: dict[str, Any]) -> dict[str, Any]:
     """Require a selectable color only when colors are chosen at random.
 
     Sequence mode walks the colors in order, so zero weights are harmless there.
+    Brightness-only scenes may omit colors when Animate Color is off.
 
     Args:
         data: Validated start service data.
@@ -430,12 +432,18 @@ def validate_start_service_weights(data: dict[str, Any]) -> dict[str, Any]:
         The unchanged data when the weights are usable.
 
     Raises:
-        vol.Invalid: If random mode has no color with a positive total weight.
+        vol.Invalid: If random mode has no color with a positive total weight,
+            or Animate Color is on with an empty color list.
 
     """
+    colors = data.get(CONF_COLORS, [])
+    if not colors:
+        if data.get(CONF_ANIMATE_COLOR, DEFAULT_ANIMATE_COLOR):
+            raise vol.Invalid(ERROR_COLORS_IS_BLANK)
+        return data
     if data.get(CONF_CHANGE_SEQUENCE):
         return data
-    if sum(color[CONF_COLOR_WEIGHT] for color in data.get(CONF_COLORS, [])) <= 0:
+    if sum(color[CONF_COLOR_WEIGHT] for color in colors) <= 0:
         raise vol.Invalid(ERROR_COLORS_MALFORMED)
     return data
 
@@ -458,7 +466,6 @@ START_SERVICE_CONFIG = {
     vol.Required(CONF_LIGHTS): cv.entity_ids,
     vol.Optional(CONF_COLORS, default=[]): vol.All(
         cv.ensure_list,
-        vol.Length(min=1),
         [
             vol.Any(
                 vol.Schema(

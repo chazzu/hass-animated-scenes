@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- Brightness-only (monochromatic) lights can be animated without configuring colors.
+  Disable Animate Color to skip the color step and pulse brightness from the scene
+  brightness range. Color attributes are also omitted for lights that do not support
+  color, so mixed groups of RGB lights and dimmers work together. Empty color lists
+  no longer fail when Animate Color is off.
+
 ### Changed
 
 - Renamed `ignore_off` to `include_off` in the editor, service fields, and documentation. Existing scenes and service calls that use `ignore_off` continue to work.

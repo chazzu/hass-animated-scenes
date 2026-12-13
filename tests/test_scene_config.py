@@ -10,6 +10,7 @@ import voluptuous as vol
 
 from custom_components.animated_scenes import scene_config
 from custom_components.animated_scenes.const import (
+    CONF_ANIMATE_COLOR,
     CONF_CHANGE_AMOUNT,
     CONF_CHANGE_FREQUENCY,
     CONF_COLOR_RGB,
@@ -465,6 +466,18 @@ def test_validate_start_service_data_rejects_invalid_colors(colors: list[object]
 
     with pytest.raises(vol.Invalid):
         validate_start_service_data(data)
+
+
+def test_validate_start_service_data_allows_empty_colors_when_animate_color_is_off() -> None:
+    """Allow brightness-only scenes to omit a color list."""
+    data = normalize_scene_input(_base_input())
+    data[CONF_ANIMATE_COLOR] = False
+    data[CONF_COLORS] = []
+
+    result = validate_start_service_data(data)
+
+    assert result[CONF_COLORS] == []
+    assert result[CONF_ANIMATE_COLOR] is False
 
 
 def test_validate_start_service_data_rejects_all_zero_color_weights() -> None:

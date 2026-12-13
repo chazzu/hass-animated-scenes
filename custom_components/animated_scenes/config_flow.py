@@ -507,6 +507,10 @@ class AnimatedScenesConfigFlow(ConfigFlow, domain=DOMAIN):
             if yaml_import:
                 return self._async_finish_import(errors)
             if not errors:
+                if not self._data.get(CONF_ANIMATE_COLOR, DEFAULT_ANIMATE_COLOR):
+                    if not isinstance(self._data.get(CONF_COLORS), list):
+                        self._data[CONF_COLORS] = []
+                    return self.async_create_entry(title=self._data[CONF_NAME], data=self._data)
                 if (
                     self._data.get(CONF_COLOR_SELECTOR_MODE, COLOR_SELECTOR_RGB_UI)
                     == COLOR_SELECTOR_RGB_UI
@@ -736,6 +740,14 @@ class AnimatedScenesOptionsFlowHandler(OptionsFlow):
             for k, v in defaults.items():
                 self._data.setdefault(k, v)
             if not errors:
+                if not self._data.get(CONF_ANIMATE_COLOR, DEFAULT_ANIMATE_COLOR):
+                    if not isinstance(self._data.get(CONF_COLORS), list):
+                        self._data[CONF_COLORS] = []
+                    previous_name = self.config.data.get(CONF_NAME)
+                    self._async_save_entry()
+                    await self._async_stop_previous_animation_if_renamed(previous_name)
+                    await self.hass.config_entries.async_reload(self.config.entry_id)
+                    return self.async_create_entry(title="", data={})
                 if (
                     self._data.get(CONF_COLOR_SELECTOR_MODE, COLOR_SELECTOR_RGB_UI)
                     == COLOR_SELECTOR_RGB_UI

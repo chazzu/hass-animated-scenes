@@ -27,6 +27,7 @@ from custom_components.animated_scenes.const import (
     ABORT_IMPORT_SCENE_NAME_EXISTS,
     COLOR_SELECTOR_RGB_UI,
     COLOR_SELECTOR_YAML,
+    CONF_ANIMATE_COLOR,
     CONF_COLOR,
     CONF_COLOR_ADD_COLOR,
     CONF_COLOR_DELETE_COLOR,
@@ -176,6 +177,44 @@ async def test_scene_creation_rejects_duplicate_name(hass: HomeAssistant) -> Non
     assert result["type"] == "form"
     assert result["step_id"] == "scene"
     assert result["errors"] == {"base": ERROR_SCENE_NAME_EXISTS}
+
+
+async def test_scene_creation_skips_colors_when_animate_color_is_off(
+    hass: HomeAssistant,
+) -> None:
+    """Create a brightness-only scene without asking for colors."""
+    flow = AnimatedScenesConfigFlow()
+    flow.hass = hass
+
+    result = await flow.async_step_scene({**_scene_input("Pulse"), CONF_ANIMATE_COLOR: False})
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Pulse"
+    assert result["data"][CONF_ANIMATE_COLOR] is False
+    assert result["data"][CONF_COLORS] == []
+
+
+async def test_options_skip_colors_when_animate_color_is_off(hass: HomeAssistant) -> None:
+    """Save brightness-only options without asking for colors."""
+    flow, entry = _options_flow(hass)
+
+    with (
+        patch.object(flow, "_async_stop_previous_animation_if_renamed", AsyncMock()),
+        patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload_entry,
+    ):
+        result = await flow.async_step_scene(
+            {
+                CONF_NAME: "Spooky",
+                CONF_LIGHTS: ["light.one"],
+                CONF_COLOR_SELECTOR_MODE: COLOR_SELECTOR_YAML,
+                CONF_ANIMATE_COLOR: False,
+            }
+        )
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.data[CONF_ANIMATE_COLOR] is False
+    assert entry.data[CONF_COLORS] == []
+    reload_entry.assert_awaited_once_with(entry.entry_id)
 
 
 async def test_scene_creation_strips_name_and_rejects_padded_duplicate(
