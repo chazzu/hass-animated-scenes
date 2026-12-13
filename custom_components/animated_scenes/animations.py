@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 from asyncio import Task
 from collections import deque
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Iterable
 import colorsys
 from dataclasses import dataclass
 from functools import lru_cache
@@ -25,6 +25,7 @@ from homeassistant.components.light import (
     ATTR_RGB_COLOR,
     ATTR_RGBW_COLOR,
     ATTR_RGBWW_COLOR,
+    ATTR_SUPPORTED_COLOR_MODES,
     ATTR_WHITE,
     ATTR_XY_COLOR,
     DOMAIN as LIGHT_DOMAIN,
@@ -99,6 +100,54 @@ type NumberConfig = int | float | NumberRange
 
 # Marks light changes made by this integration so they are not treated as external.
 ANIMATION_CONTEXT_PARENT_ID: str = Context().id
+
+COLOR_ATTRIBUTES = frozenset(
+    {
+        ATTR_RGB_COLOR,
+        ATTR_RGBW_COLOR,
+        ATTR_RGBWW_COLOR,
+        ATTR_XY_COLOR,
+        ATTR_HS_COLOR,
+        ATTR_COLOR_TEMP,
+        ATTR_COLOR_TEMP_KELVIN,
+    }
+)
+
+COLOR_MODES_SUPPORTING_COLOR = frozenset(
+    {
+        ColorMode.RGB,
+        ColorMode.RGBW,
+        ColorMode.RGBWW,
+        ColorMode.HS,
+        ColorMode.XY,
+        ColorMode.COLOR_TEMP,
+    }
+)
+
+
+def color_modes_support_color(modes: Iterable[str] | None) -> bool:
+    """Return whether a light can accept a color service attribute.
+
+    Missing or empty supported-color-mode lists are treated as unknown, so
+    attributes are left intact. Brightness-only, white, and on/off lights
+    are treated as not supporting color.
+    """
+    if modes is None:
+        return True
+    mode_set = set(modes)
+    if not mode_set:
+        return True
+    return bool(mode_set & COLOR_MODES_SUPPORTING_COLOR)
+
+
+def filter_unsupported_color_attributes(
+    attributes: LightAttributes, modes: Iterable[str] | None
+) -> LightAttributes:
+    """Drop color attributes when the light cannot accept them."""
+    if color_modes_support_color(modes):
+        return attributes
+    return {key: value for key, value in attributes.items() if key not in COLOR_ATTRIBUTES}
+
 
 RESTORE_COLOR_ATTRIBUTES: dict[ColorMode, str] = {
     ColorMode.COLOR_TEMP: ATTR_COLOR_TEMP_KELVIN,
@@ -387,8 +436,9 @@ class Animation:
         Args:
             light: The entity id of the light to update.
             initial: If True, mark this as the initial update for the
-                animation. Initial updates always apply the color and skip
-                the one-change-per-tick brightness-only shortcut.
+                animation. Initial updates apply color when a color group
+                is configured, and skip the one-change-per-tick
+                brightness-only shortcut.
 
         Returns:
             A mapping containing service data like entity_id, transition,
@@ -406,16 +456,13 @@ class Animation:
                     ),
                 }
 
-        if self._sequence:
-            color: ColorConfig = self._colors[self._current_color_index]
-        else:
-            color = self.pick_color()
+        color = self._current_color_group()
 
         attributes = {
             "entity_id": light,
             "transition": self.get_transition(),
         }
-        if self._animate_color or initial:
+        if (self._animate_color or initial) and color.get(CONF_COLOR_TYPE) is not None:
             if CONF_COLOR_NEARBY_COLORS in color and color[CONF_COLOR_NEARBY_COLORS] > 0:
                 attributes[color[CONF_COLOR_TYPE]] = self.find_nearby_color(color)
                 _LOGGER.debug(
@@ -441,7 +488,25 @@ class Animation:
                 "change_one": color[CONF_COLOR_ONE_CHANGE_PER_TICK],
                 "brightness": color[CONF_BRIGHTNESS],
             }
-        return attributes
+        return self._filter_attributes_for_light(light, attributes)
+
+    def _current_color_group(self) -> ColorConfig:
+        """Return the color group for this tick, or an empty mapping."""
+        if not self._colors:
+            return {}
+        if self._sequence:
+            if self._current_color_index >= len(self._colors):
+                self._current_color_index = 0
+            return self._colors[self._current_color_index]
+        return self.pick_color()
+
+    def _filter_attributes_for_light(
+        self, light: str, attributes: LightAttributes
+    ) -> LightAttributes:
+        """Remove color attributes that this light cannot accept."""
+        state = self._hass.states.get(light)
+        modes = None if state is None else state.attributes.get(ATTR_SUPPORTED_COLOR_MODES)
+        return filter_unsupported_color_attributes(attributes, modes)
 
     def _convert_to_rgb(self, color: ColorConfig) -> tuple[int, int, int] | None:
         """Determine a base RGB triple using Home Assistant color helpers.
@@ -722,7 +787,10 @@ class Animation:
 
     def pick_color(self) -> ColorConfig:
         """Pick a color group according to configured weights."""
-        color: list = choices(self._colors, self._weights, k=1)
+        if not self._colors:
+            return {}
+        weights = self._weights if len(self._weights) == len(self._colors) else None
+        color: list = choices(self._colors, weights, k=1)
         return color.pop()
 
     def pick_lights(self, change_amount: int) -> list[str]:

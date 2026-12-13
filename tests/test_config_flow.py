@@ -27,6 +27,7 @@ from custom_components.animated_scenes.const import (
     ABORT_IMPORT_SCENE_NAME_EXISTS,
     COLOR_SELECTOR_RGB_UI,
     COLOR_SELECTOR_YAML,
+    CONF_ANIMATE_COLOR,
     CONF_COLOR,
     CONF_COLOR_ADD_COLOR,
     CONF_COLOR_DELETE_COLOR,
@@ -176,6 +177,82 @@ async def test_scene_creation_rejects_duplicate_name(hass: HomeAssistant) -> Non
     assert result["type"] == "form"
     assert result["step_id"] == "scene"
     assert result["errors"] == {"base": ERROR_SCENE_NAME_EXISTS}
+
+
+def _assert_optional_color_note(result: ConfigFlowResult) -> None:
+    """Require the color-step note that colors are optional when Animate Color is off."""
+    placeholders = result["description_placeholders"]
+    assert placeholders is not None
+    note = placeholders["animate_color_note"]
+    assert "Animate Color is off" in note
+    assert "optional" in note.lower()
+
+
+async def test_scene_creation_allows_empty_colors_when_animate_color_is_off(
+    hass: HomeAssistant,
+) -> None:
+    """Keep the color step when Animate Color is off and allow an empty list."""
+    flow = AnimatedScenesConfigFlow()
+    flow.hass = hass
+
+    result = await flow.async_step_scene({**_scene_input("Pulse"), CONF_ANIMATE_COLOR: False})
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "color_yaml"
+    _assert_optional_color_note(result)
+
+    result = await flow.async_step_color_yaml({CONF_COLORS: {}})
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Pulse"
+    assert result["data"][CONF_ANIMATE_COLOR] is False
+    assert result["data"][CONF_COLORS] == []
+
+
+async def test_scene_creation_keeps_colors_when_animate_color_is_off(
+    hass: HomeAssistant,
+) -> None:
+    """Still store a startup color when Animate Color is off."""
+    flow = AnimatedScenesConfigFlow()
+    flow.hass = hass
+
+    result = await flow.async_step_scene({**_scene_input("Pulse"), CONF_ANIMATE_COLOR: False})
+    result = await flow.async_step_color_yaml(
+        {CONF_COLORS: [{"color_type": "rgb_color", "color": [1, 2, 3]}]}
+    )
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_ANIMATE_COLOR] is False
+    assert result["data"][CONF_COLORS] == [{"color_type": "rgb_color", "color": [1, 2, 3]}]
+
+
+async def test_options_allow_empty_colors_when_animate_color_is_off(hass: HomeAssistant) -> None:
+    """Keep the color step in options when Animate Color is off and allow an empty list."""
+    flow, entry = _options_flow(hass)
+
+    with (
+        patch.object(flow, "_async_stop_previous_animation_if_renamed", AsyncMock()),
+        patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload_entry,
+    ):
+        result = await flow.async_step_scene(
+            {
+                CONF_NAME: "Spooky",
+                CONF_LIGHTS: ["light.one"],
+                CONF_COLOR_SELECTOR_MODE: COLOR_SELECTOR_YAML,
+                CONF_ANIMATE_COLOR: False,
+            }
+        )
+
+        assert result["type"] == FlowResultType.FORM
+        assert result["step_id"] == "color_yaml"
+        _assert_optional_color_note(result)
+
+        result = await flow.async_step_color_yaml({CONF_COLORS: []})
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.data[CONF_ANIMATE_COLOR] is False
+    assert entry.data[CONF_COLORS] == []
+    reload_entry.assert_awaited_once_with(entry.entry_id)
 
 
 async def test_scene_creation_strips_name_and_rejects_padded_duplicate(
@@ -682,6 +759,53 @@ async def test_new_rgb_ui_rejects_missing_color(hass: HomeAssistant) -> None:
     assert result["errors"] == {"base": ERROR_COLORS_IS_BLANK}
 
 
+async def test_new_rgb_ui_allows_missing_color_when_animate_color_is_off(
+    hass: HomeAssistant,
+) -> None:
+    """Create a brightness-only RGB UI scene without selecting a color."""
+    flow = AnimatedScenesConfigFlow()
+    flow.hass = hass
+    result = await flow.async_step_scene(
+        {
+            CONF_NAME: "Pulse",
+            CONF_LIGHTS: ["light.one"],
+            CONF_COLOR_SELECTOR_MODE: COLOR_SELECTOR_RGB_UI,
+            CONF_ANIMATE_COLOR: False,
+        }
+    )
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "color_rgb_ui"
+    _assert_optional_color_note(result)
+
+    result = await flow.async_step_color_rgb_ui({CONF_BRIGHTNESS: 100})
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_ANIMATE_COLOR] is False
+    assert result["data"][CONF_COLOR_RGB_DICT] == {}
+
+
+async def test_new_rgb_ui_rejects_add_another_without_color_when_animate_color_is_off(
+    hass: HomeAssistant,
+) -> None:
+    """Still require a color when adding another one with Animate Color off."""
+    flow = AnimatedScenesConfigFlow()
+    flow.hass = hass
+    await flow.async_step_scene(
+        {
+            CONF_NAME: "Pulse",
+            CONF_LIGHTS: ["light.one"],
+            CONF_COLOR_SELECTOR_MODE: COLOR_SELECTOR_RGB_UI,
+            CONF_ANIMATE_COLOR: False,
+        }
+    )
+
+    result = await flow.async_step_color_rgb_ui({CONF_COLOR_ADD_COLOR: True})
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": ERROR_COLORS_IS_BLANK}
+
+
 async def test_new_rgb_ui_rejects_all_zero_color_weights(hass: HomeAssistant) -> None:
     """Reject a completed new RGB scene with no selectable color weight."""
     flow = AnimatedScenesConfigFlow()
@@ -829,6 +953,26 @@ async def test_options_rgb_ui_rejects_missing_color(hass: HomeAssistant) -> None
     assert entry.data[CONF_COLOR_RGB_DICT] == {}
 
 
+async def test_options_rgb_ui_allows_missing_color_when_animate_color_is_off(
+    hass: HomeAssistant,
+) -> None:
+    """Save brightness-only RGB UI options without selecting a color."""
+    flow, entry = _options_flow(
+        hass, selector_mode=COLOR_SELECTOR_RGB_UI, extra={CONF_ANIMATE_COLOR: False}
+    )
+
+    with (
+        patch.object(flow, "_async_stop_previous_animation_if_renamed", AsyncMock()),
+        patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload_entry,
+    ):
+        result = await flow.async_step_color_rgb_ui({CONF_BRIGHTNESS: 100})
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.data[CONF_ANIMATE_COLOR] is False
+    assert entry.data[CONF_COLOR_RGB_DICT] == {}
+    reload_entry.assert_awaited_once_with(entry.entry_id)
+
+
 async def test_options_rgb_ui_rejects_all_zero_color_weights(hass: HomeAssistant) -> None:
     """Reject zero-total RGB options without updating or reloading the entry."""
     flow, entry = _options_flow(hass, selector_mode=COLOR_SELECTOR_RGB_UI)
@@ -957,6 +1101,39 @@ async def test_options_rgb_ui_rejects_deleting_only_color(
     assert result["type"] == "form"
     assert result["errors"] == {"base": ERROR_COLORS_IS_BLANK}
     assert entry.data[CONF_COLOR_RGB_DICT] == expected_colors
+
+
+async def test_options_rgb_ui_allows_deleting_only_color_when_animate_color_is_off(
+    hass: HomeAssistant,
+) -> None:
+    """Allow deleting the last RGB color when Animate Color is off."""
+    stored_color = {
+        CONF_COLOR: [255, 0, 0],
+        CONF_BRIGHTNESS: DEFAULT_BRIGHTNESS,
+        CONF_COLOR_WEIGHT: DEFAULT_COLOR_WEIGHT,
+        CONF_COLOR_NEARBY_COLORS: DEFAULT_COLOR_NEARBY_COLORS,
+    }
+    flow, entry = _options_flow(
+        hass,
+        selector_mode=COLOR_SELECTOR_RGB_UI,
+        color_rgb_dict={"red": stored_color},
+        extra={CONF_ANIMATE_COLOR: False},
+    )
+
+    with (
+        patch.object(flow, "_async_stop_previous_animation_if_renamed", AsyncMock()),
+        patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload_entry,
+    ):
+        result = await flow.async_step_color_rgb_ui(
+            {
+                **stored_color,
+                CONF_COLOR_DELETE_COLOR: True,
+            }
+        )
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.data[CONF_COLOR_RGB_DICT] == {}
+    reload_entry.assert_awaited_once_with(entry.entry_id)
 
 
 async def test_options_rename_stops_previous_animation_before_reload(
