@@ -10,6 +10,7 @@ from functools import partial
 import logging
 from typing import Any
 
+from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.config_entries import (
     SOURCE_IMPORT,
     ConfigEntry,
@@ -18,13 +19,14 @@ from homeassistant.config_entries import (
     OptionsFlow,
 )
 from homeassistant.const import CONF_BRIGHTNESS, CONF_ICON, CONF_LIGHTS, CONF_NAME, Platform
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
 import homeassistant.helpers.config_validation as cv
 from homeassistant.util import uuid
 import voluptuous as vol
 
 from .animations import get_manager
+from .color_analysis import ColorAnalysisError, extract_colors_from_image, extracted_color_summary
 from .const import (
     ABORT_ACTIVITY_SENSOR_EXISTS,
     ABORT_ACTIVITY_SENSOR_NO_OPTIONS,
@@ -32,6 +34,7 @@ from .const import (
     ABORT_IMPORT_SCENE_NAME_EXISTS,
     BRIGHTNESS_MAX,
     BRIGHTNESS_MIN,
+    COLOR_SELECTOR_IMAGE,
     COLOR_SELECTOR_RGB_UI,
     COLOR_SELECTOR_YAML,
     COMPONENT_COLOR_CONFIG_URL,
@@ -50,7 +53,11 @@ from .const import (
     CONF_COLOR_WEIGHT,
     CONF_COLORS,
     CONF_ENTITY_TYPE,
+    CONF_IMAGE_FILE,
     CONF_INCLUDE_OFF,
+    CONF_MIN_SATURATION,
+    CONF_MIN_VALUE,
+    CONF_NUM_COLORS,
     CONF_PRIORITY,
     CONF_RESTORE,
     CONF_RESTORE_POWER,
@@ -67,6 +74,9 @@ from .const import (
     DEFAULT_COLOR_ONE_CHANGE_PER_TICK,
     DEFAULT_COLOR_WEIGHT,
     DEFAULT_ICON,
+    DEFAULT_MIN_SATURATION,
+    DEFAULT_MIN_VALUE,
+    DEFAULT_NUM_COLORS,
     DEFAULT_PRIORITY,
     DEFAULT_RESTORE,
     DEFAULT_RESTORE_POWER,
@@ -77,8 +87,11 @@ from .const import (
     ERROR_BRIGHTNESS_NOT_INT_OR_RANGE,
     ERROR_COLORS_IS_BLANK,
     ERROR_COLORS_MALFORMED,
+    ERROR_IMAGE_ANALYSIS_FAILED,
     ERROR_SCENE_NAME_BLANK,
     ERROR_SCENE_NAME_EXISTS,
+    NUM_COLORS_MAX,
+    NUM_COLORS_MIN,
     PRIORITY_MAX,
     PRIORITY_MIN,
 )
@@ -99,7 +112,13 @@ _LOGGER: logging.Logger = logging.getLogger(__name__)
 COLOR_SELECTOR_OPTION_LIST = [
     selector.SelectOptionDict(label="Use RGB Selectors", value=COLOR_SELECTOR_RGB_UI),
     selector.SelectOptionDict(label="Configure via YAML", value=COLOR_SELECTOR_YAML),
+    selector.SelectOptionDict(label="Extract colors from an image", value=COLOR_SELECTOR_IMAGE),
 ]
+IMAGE_COLOR_DEFAULTS = {
+    CONF_NUM_COLORS: DEFAULT_NUM_COLORS,
+    CONF_MIN_VALUE: DEFAULT_MIN_VALUE,
+    CONF_MIN_SATURATION: DEFAULT_MIN_SATURATION,
+}
 RGB_UI_COLOR_DEFAULTS = {
     CONF_BRIGHTNESS: DEFAULT_BRIGHTNESS,
     CONF_COLOR_NEARBY_COLORS: DEFAULT_COLOR_NEARBY_COLORS,
@@ -427,6 +446,160 @@ def _build_color_rgb_ui_schema(
     return build_schema
 
 
+def _build_color_image_schema(
+    user_input: dict[str, Any] | None, default_dict: dict[str, Any]
+) -> vol.Schema:
+    """Build the extract-from-image schema using default_dict as a backup.
+
+    Args:
+        user_input: Values submitted on the current form, if any.
+        default_dict: Stored defaults used when a key is missing from user input.
+
+    Returns:
+        The voluptuous schema for the image color step.
+    """
+    if user_input is None:
+        user_input = {}
+    default = partial(_schema_default, user_input, default_dict)
+    return vol.Schema(
+        {
+            vol.Required(CONF_IMAGE_FILE): selector.FileSelector(
+                selector.FileSelectorConfig(accept="image/*")
+            ),
+            vol.Optional(
+                CONF_NUM_COLORS,
+                default=default(CONF_NUM_COLORS, DEFAULT_NUM_COLORS),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=NUM_COLORS_MIN,
+                    max=NUM_COLORS_MAX,
+                    step=1,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Optional(
+                CONF_MIN_VALUE,
+                default=default(CONF_MIN_VALUE, DEFAULT_MIN_VALUE),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=100,
+                    step=1,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Optional(
+                CONF_MIN_SATURATION,
+                default=default(CONF_MIN_SATURATION, DEFAULT_MIN_SATURATION),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=100,
+                    step=1,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+        }
+    )
+
+
+def _extract_colors_from_upload(
+    hass: HomeAssistant,
+    file_id: str,
+    num_colors: int,
+    min_value: int,
+    min_saturation: int,
+) -> list[dict[str, Any]]:
+    """Extract scene colors from a config-flow uploaded image.
+
+    Args:
+        hass: Home Assistant instance that holds the uploaded file.
+        file_id: Temporary file upload identifier from FileSelector.
+        num_colors: Maximum number of colors to keep.
+        min_value: Minimum HSV value (0-100) a color must have.
+        min_saturation: Minimum HSV saturation (0-100) a color must have.
+
+    Returns:
+        Color mappings in the YAML format used by Animated Scenes.
+
+    Raises:
+        ColorAnalysisError: If the image cannot be analyzed.
+        ValueError: If the uploaded file id is missing.
+        OSError: If the uploaded file cannot be read.
+    """
+    with process_uploaded_file(hass, file_id) as path:
+        return extract_colors_from_image(
+            path,
+            num_colors=num_colors,
+            min_value=min_value,
+            min_saturation=min_saturation,
+        )
+
+
+def _color_yaml_placeholders(extracted_summary: str) -> dict[str, str]:
+    """Return description placeholders for the YAML color step.
+
+    Args:
+        extracted_summary: Extra markdown appended after a successful image extract.
+
+    Returns:
+        Placeholder mapping for the color YAML form description.
+    """
+    return {
+        "component_color_config_url": COMPONENT_COLOR_CONFIG_URL,
+        "extracted_summary": extracted_summary,
+    }
+
+
+async def _async_extract_uploaded_colors(
+    hass: HomeAssistant, user_input: dict[str, Any]
+) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """Extract scene colors from a submitted image-step payload.
+
+    Args:
+        hass: Home Assistant instance that holds the uploaded file.
+        user_input: Image-step values including the uploaded file id.
+
+    Returns:
+        A tuple of ``(colors, error_key)``. ``colors`` is set on success;
+        ``error_key`` is set when extraction fails.
+    """
+    try:
+        colors = await hass.async_add_executor_job(
+            _extract_colors_from_upload,
+            hass,
+            user_input[CONF_IMAGE_FILE],
+            _round_image_option(user_input.get(CONF_NUM_COLORS), DEFAULT_NUM_COLORS),
+            _round_image_option(user_input.get(CONF_MIN_VALUE), DEFAULT_MIN_VALUE),
+            _round_image_option(user_input.get(CONF_MIN_SATURATION), DEFAULT_MIN_SATURATION),
+        )
+    except ColorAnalysisError as err:
+        _LOGGER.debug("Image color extraction failed: %s", err)
+        return None, err.reason
+    except (OSError, ValueError) as err:
+        _LOGGER.debug("Image color extraction failed: %s", err)
+        return None, ERROR_IMAGE_ANALYSIS_FAILED
+    return colors, None
+
+
+def _round_image_option(value: Any, fallback: int) -> int:
+    """Return a rounded integer for a NumberSelector value.
+
+    Args:
+        value: Submitted selector value.
+        fallback: Value to use when ``value`` is missing.
+
+    Returns:
+        The rounded integer, or ``fallback`` when rounding fails.
+    """
+    if value is None:
+        return fallback
+    try:
+        return round(value)
+    except TypeError, ValueError, OverflowError:
+        return fallback
+
+
 class AnimatedScenesConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle the initial configuration flow for Animated Scenes.
 
@@ -442,6 +615,7 @@ class AnimatedScenesConfigFlow(ConfigFlow, domain=DOMAIN):
         self._data[CONF_COLOR_RGB_DICT] = {}
         self._data[CONF_COLORS] = {}
         self._entry = None
+        self._extracted_summary = ""
 
     def _activity_sensor_exists(self) -> bool:
         """Return whether an activity sensor config entry already exists.
@@ -507,16 +681,52 @@ class AnimatedScenesConfigFlow(ConfigFlow, domain=DOMAIN):
             if yaml_import:
                 return self._async_finish_import(errors)
             if not errors:
-                if (
-                    self._data.get(CONF_COLOR_SELECTOR_MODE, COLOR_SELECTOR_RGB_UI)
-                    == COLOR_SELECTOR_RGB_UI
-                ):
-                    return await self.async_step_color_rgb_ui()
-                return await self.async_step_color_yaml()
+                return await self._async_next_color_step()
 
         return self.async_show_form(
             step_id="scene",
             data_schema=_build_schema(user_input, defaults),  # type: ignore[arg-type, unused-ignore]
+            errors=errors,
+        )
+
+    async def _async_next_color_step(self) -> ConfigFlowResult:
+        """Continue to the color step selected on the scene form.
+
+        Returns:
+            The next config-flow result for RGB UI, YAML, or image extraction.
+        """
+        mode = self._data.get(CONF_COLOR_SELECTOR_MODE, COLOR_SELECTOR_RGB_UI)
+        if mode == COLOR_SELECTOR_RGB_UI:
+            return await self.async_step_color_rgb_ui()
+        if mode == COLOR_SELECTOR_IMAGE:
+            return await self.async_step_color_image()
+        return await self.async_step_color_yaml()
+
+    async def async_step_color_image(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Extract scene colors from an uploaded image, then review them as YAML.
+
+        Args:
+            user_input: Submitted image and extraction options, if any.
+
+        Returns:
+            The next config-flow result for the image form or YAML review.
+        """
+        errors: dict[str, Any] = {}
+        if user_input is not None:
+            colors, error = await _async_extract_uploaded_colors(self.hass, user_input)
+            if error or colors is None:
+                errors["base"] = error or ERROR_IMAGE_ANALYSIS_FAILED
+            else:
+                self._data[CONF_COLORS] = colors
+                self._data[CONF_COLOR_RGB_DICT] = {}
+                self._data[CONF_COLOR_SELECTOR_MODE] = COLOR_SELECTOR_YAML
+                self._extracted_summary = extracted_color_summary(colors)
+                return await self.async_step_color_yaml()
+        return self.async_show_form(
+            step_id="color_image",
+            data_schema=_build_color_image_schema(user_input, IMAGE_COLOR_DEFAULTS),  # type: ignore[arg-type, unused-ignore]
             errors=errors,
         )
 
@@ -544,11 +754,9 @@ class AnimatedScenesConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(title=self._data[CONF_NAME], data=self._data)
         return self.async_show_form(
             step_id="color_yaml",
-            data_schema=_build_color_yaml_schema(user_input, {}),  # type: ignore[arg-type, unused-ignore]
+            data_schema=_build_color_yaml_schema(user_input, self._data),  # type: ignore[arg-type, unused-ignore]
             errors=errors,
-            description_placeholders={
-                "component_color_config_url": COMPONENT_COLOR_CONFIG_URL,
-            },
+            description_placeholders=_color_yaml_placeholders(self._extracted_summary),
         )
 
     async def async_step_color_rgb_ui(
@@ -661,6 +869,7 @@ class AnimatedScenesOptionsFlowHandler(OptionsFlow):
         self._rgb_ui_color_values = list(rgb_dict.values())
         self._rgb_ui_color_max = len(self._rgb_ui_color_keys)
         self._rgb_ui_color_index = 0
+        self._extracted_summary = ""
 
     async def _async_stop_previous_animation_if_renamed(self, previous_name: str | None) -> None:
         """Stop an active scene using the name captured before a rename.
@@ -736,18 +945,54 @@ class AnimatedScenesOptionsFlowHandler(OptionsFlow):
             for k, v in defaults.items():
                 self._data.setdefault(k, v)
             if not errors:
-                if (
-                    self._data.get(CONF_COLOR_SELECTOR_MODE, COLOR_SELECTOR_RGB_UI)
-                    == COLOR_SELECTOR_RGB_UI
-                ):
-                    return await self.async_step_color_rgb_ui()
-                return await self.async_step_color_yaml()
+                return await self._async_next_color_step()
 
         return self.async_show_form(
             step_id="scene",
             data_schema=_build_schema(user_input, self._data, options_flow=True),  # type: ignore[arg-type, unused-ignore]
             errors=errors,
             description_placeholders={"scene_name": self._data[CONF_NAME]},
+        )
+
+    async def _async_next_color_step(self) -> ConfigFlowResult:
+        """Continue to the color step selected on the scene form.
+
+        Returns:
+            The next options-flow result for RGB UI, YAML, or image extraction.
+        """
+        mode = self._data.get(CONF_COLOR_SELECTOR_MODE, COLOR_SELECTOR_RGB_UI)
+        if mode == COLOR_SELECTOR_RGB_UI:
+            return await self.async_step_color_rgb_ui()
+        if mode == COLOR_SELECTOR_IMAGE:
+            return await self.async_step_color_image()
+        return await self.async_step_color_yaml()
+
+    async def async_step_color_image(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Extract scene colors from an uploaded image, then review them as YAML.
+
+        Args:
+            user_input: Submitted image and extraction options, if any.
+
+        Returns:
+            The next options-flow result for the image form or YAML review.
+        """
+        errors: dict[str, Any] = {}
+        if user_input is not None:
+            colors, error = await _async_extract_uploaded_colors(self.hass, user_input)
+            if error or colors is None:
+                errors["base"] = error or ERROR_IMAGE_ANALYSIS_FAILED
+            else:
+                self._data[CONF_COLORS] = colors
+                self._data[CONF_COLOR_RGB_DICT] = {}
+                self._data[CONF_COLOR_SELECTOR_MODE] = COLOR_SELECTOR_YAML
+                self._extracted_summary = extracted_color_summary(colors)
+                return await self.async_step_color_yaml()
+        return self.async_show_form(
+            step_id="color_image",
+            data_schema=_build_color_image_schema(user_input, IMAGE_COLOR_DEFAULTS),  # type: ignore[arg-type, unused-ignore]
+            errors=errors,
         )
 
     async def async_step_color_yaml(
@@ -784,9 +1029,7 @@ class AnimatedScenesOptionsFlowHandler(OptionsFlow):
             step_id="color_yaml",
             data_schema=_build_color_yaml_schema(user_input, self._data),  # type: ignore[arg-type, unused-ignore]
             errors=errors,
-            description_placeholders={
-                "component_color_config_url": COMPONENT_COLOR_CONFIG_URL,
-            },
+            description_placeholders=_color_yaml_placeholders(self._extracted_summary),
         )
 
     async def async_step_color_rgb_ui(

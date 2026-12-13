@@ -188,3 +188,48 @@ add_lights_to_animation:
           filter:
             domain: switch
             integration: animated_scenes
+
+extract_colors_from_image:
+  name: Extract Colors From Image
+  description: Analyze an image and return Animated Scenes YAML colors from its prominent hues. Capture the response in an automation to pass the colors to start_animation.
+  fields:
+    image_path:
+      name: Image Path
+      description: Path to an image. Relative paths are resolved from the Home Assistant config directory.
+      required: True
+      example: www/sunset.jpg
+      selector:
+        text:
+    num_colors:
+      name: Number of Colors
+      description: How many prominent colors to keep after filtering dark and gray pixels.
+      required: False
+      default: 8
+      selector:
+        number:
+          min: 2
+          max: 32
+          step: 1
+          mode: box
+    min_value:
+      name: Minimum Brightness
+      description: Drop colors whose HSV value is below this percent (0-100).
+      required: False
+      default: 50
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          mode: box
+    min_saturation:
+      name: Minimum Saturation
+      description: Drop colors whose HSV saturation is below this percent (0-100).
+      required: False
+      default: 30
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          mode: box

@@ -57,7 +57,23 @@
                 "data_description": {
                     "colors": "The list of colors. Due to limitations in Home Assistant, you will need to specify this in YAML form. See [Color Configuration Options]({component_color_config_url}) for details."
                 },
-                "description": "See [Color Configuration Options]({component_color_config_url}) for details"
+                "description": "See [Color Configuration Options]({component_color_config_url}) for details.{extracted_summary}"
+            },
+            "color_image": {
+                "title": "Extract Colors From Image",
+                "data": {
+                    "image_file": "Image",
+                    "num_colors": "Number of Colors",
+                    "min_value": "Minimum Brightness",
+                    "min_saturation": "Minimum Saturation"
+                },
+                "data_description": {
+                    "image_file": "Upload a photo. Prominent colors are turned into an Animated Scenes color list that you can edit on the next step.",
+                    "num_colors": "How many colors to keep after filtering dark and gray pixels. Min: 2, Max: 32.",
+                    "min_value": "Drop colors whose HSV value is below this percent. Default 50.",
+                    "min_saturation": "Drop colors whose HSV saturation is below this percent. Default 30."
+                },
+                "description": "Upload an image to build a color palette. Dark and gray pixels are ignored so the remaining colors stay vivid enough for lights."
             },
             "color_rgb_ui": {
                 "title": "Animated Scenes",
@@ -89,7 +105,9 @@
             "colors_malformed": "Colors: Invalid format. Colors must be valid and, in random color mode, the total weight must be above 0",
             "must_select_lights": "You must select at least one light for the animation",
             "scene_name_blank": "Scene name cannot be blank",
-            "scene_name_exists": "An animated scene with this name already exists"
+            "scene_name_exists": "An animated scene with this name already exists",
+            "image_analysis_failed": "The image could not be analyzed. Use a JPEG, PNG, WebP, or GIF file.",
+            "image_not_enough_colors": "No colors passed the brightness and saturation filters. Try a more colorful image or lower the minimums."
         },
         "abort": {
             "activity_sensor_exists": "An Animated Scenes Activity Sensor already exists",
@@ -144,7 +162,23 @@
                 "data_description": {
                     "colors": "The list of colors. Due to limitations in Home Assistant, you will need to specify this in YAML form. See [Color Configuration Options]({component_color_config_url}) for details."
                 },
-                "description": "See [Color Configuration Options]({component_color_config_url}) for details"
+                "description": "See [Color Configuration Options]({component_color_config_url}) for details.{extracted_summary}"
+            },
+            "color_image": {
+                "title": "Extract Colors From Image",
+                "data": {
+                    "image_file": "Image",
+                    "num_colors": "Number of Colors",
+                    "min_value": "Minimum Brightness",
+                    "min_saturation": "Minimum Saturation"
+                },
+                "data_description": {
+                    "image_file": "Upload a photo. Prominent colors are turned into an Animated Scenes color list that you can edit on the next step.",
+                    "num_colors": "How many colors to keep after filtering dark and gray pixels. Min: 2, Max: 32.",
+                    "min_value": "Drop colors whose HSV value is below this percent. Default 50.",
+                    "min_saturation": "Drop colors whose HSV saturation is below this percent. Default 30."
+                },
+                "description": "Upload an image to build a color palette. Dark and gray pixels are ignored so the remaining colors stay vivid enough for lights."
             },
             "color_rgb_ui": {
                 "title": "Animated Scenes",
@@ -176,7 +210,9 @@
             "colors_malformed": "Colors: Invalid format. Colors must be valid and, in random color mode, the total weight must be above 0",
             "must_select_lights": "You must select at least one light for the animation",
             "scene_name_blank": "Scene name cannot be blank",
-            "scene_name_exists": "An animated scene with this name already exists"
+            "scene_name_exists": "An animated scene with this name already exists",
+            "image_analysis_failed": "The image could not be analyzed. Use a JPEG, PNG, WebP, or GIF file.",
+            "image_not_enough_colors": "No colors passed the brightness and saturation filters. Try a more colorful image or lower the minimums."
         },
         "abort": {
             "activity_sensor_no_options": "&nbsp;\n\nNo options are available for the Animated Scenes Activity Sensor"
