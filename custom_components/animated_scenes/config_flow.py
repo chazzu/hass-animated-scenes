@@ -123,6 +123,29 @@ def _validate_yaml_runtime_data(data: dict[str, Any]) -> None:
     validate_start_service_data(runtime_scene_config(data))
 
 
+def _animate_color_enabled(data: dict[str, Any]) -> bool:
+    """Return whether the scene will keep changing colors while it runs."""
+    return bool(data.get(CONF_ANIMATE_COLOR, DEFAULT_ANIMATE_COLOR))
+
+
+def _color_step_placeholders(
+    data: dict[str, Any], extra: dict[str, str] | None = None
+) -> dict[str, str]:
+    """Return description placeholders for a color configuration step."""
+    placeholders = {
+        "component_color_config_url": COMPONENT_COLOR_CONFIG_URL,
+        "animate_color_note": (
+            "Animate Color is off, so colors are optional. Leave them empty for "
+            "brightness-only lights, or set a color to apply it once at startup.\n\n"
+            if not _animate_color_enabled(data)
+            else ""
+        ),
+    }
+    if extra:
+        placeholders.update(extra)
+    return placeholders
+
+
 def _validate_color_yaml_data(data: dict[str, Any]) -> str | None:
     """Return a color YAML validation error key, or None when valid.
 
@@ -134,7 +157,10 @@ def _validate_color_yaml_data(data: dict[str, Any]) -> str | None:
 
     """
     if data.get(CONF_COLORS) in (None, {}, []):
-        return ERROR_COLORS_IS_BLANK
+        if _animate_color_enabled(data):
+            return ERROR_COLORS_IS_BLANK
+        data[CONF_COLORS] = []
+        return None
     if not isinstance(data.get(CONF_COLORS), list):
         return ERROR_COLORS_MALFORMED
     try:
@@ -328,30 +354,31 @@ def _build_schema(
 
 
 def _build_color_yaml_schema(
-    user_input: dict[str, Any] | None, default_dict: dict[str, Any]
+    user_input: dict[str, Any] | None,
+    default_dict: dict[str, Any],
+    *,
+    colors_required: bool = True,
 ) -> vol.Schema:
     """Build a color YAML schema using the default_dict as a backup."""
     if user_input is None:
         user_input = {}
     default = partial(_schema_default, user_input, default_dict)
 
-    build_schema = vol.Schema({})
-
     colors_default = default(CONF_COLORS)
     if colors_default is None or colors_default == {}:
-        build_schema = build_schema.extend(
-            {
-                vol.Required(CONF_COLORS): selector.ObjectSelector(),
-            }
-        )
-    else:
-        build_schema = build_schema.extend(
-            {
-                vol.Required(CONF_COLORS, default=colors_default): selector.ObjectSelector(),
-            }
-        )
-
-    return build_schema
+        if colors_required:
+            return vol.Schema(
+                {
+                    vol.Required(CONF_COLORS): selector.ObjectSelector(),
+                }
+            )
+        colors_default = []
+    color_key = (
+        vol.Required(CONF_COLORS, default=colors_default)
+        if colors_required
+        else vol.Optional(CONF_COLORS, default=colors_default)
+    )
+    return vol.Schema({color_key: selector.ObjectSelector()})
 
 
 def _build_color_rgb_ui_schema(
@@ -359,6 +386,7 @@ def _build_color_rgb_ui_schema(
     default_dict: dict[str, Any],
     options_flow: bool = False,
     is_last_color: bool = False,
+    color_required: bool = True,
 ) -> vol.Schema:
     """Build a color RGB UI schema using the default_dict as a backup."""
     if user_input is None:
@@ -366,11 +394,19 @@ def _build_color_rgb_ui_schema(
     default = partial(_schema_default, user_input, default_dict)
 
     color_default = default(CONF_COLOR)
-    color_key = (
-        vol.Required(CONF_COLOR, default=color_default)
-        if color_default is not None
-        else vol.Required(CONF_COLOR)
-    )
+    color_key: vol.Required | vol.Optional
+    if color_required:
+        color_key = (
+            vol.Required(CONF_COLOR, default=color_default)
+            if color_default is not None
+            else vol.Required(CONF_COLOR)
+        )
+    else:
+        color_key = (
+            vol.Optional(CONF_COLOR, default=color_default)
+            if color_default is not None
+            else vol.Optional(CONF_COLOR)
+        )
     build_schema = vol.Schema(
         {
             color_key: selector.ColorRGBSelector(selector.ColorRGBSelectorConfig()),
@@ -544,11 +580,11 @@ class AnimatedScenesConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(title=self._data[CONF_NAME], data=self._data)
         return self.async_show_form(
             step_id="color_yaml",
-            data_schema=_build_color_yaml_schema(user_input, {}),  # type: ignore[arg-type, unused-ignore]
+            data_schema=_build_color_yaml_schema(  # type: ignore[arg-type, unused-ignore]
+                user_input, {}, colors_required=_animate_color_enabled(self._data)
+            ),
             errors=errors,
-            description_placeholders={
-                "component_color_config_url": COMPONENT_COLOR_CONFIG_URL,
-            },
+            description_placeholders=_color_step_placeholders(self._data),
         )
 
     async def async_step_color_rgb_ui(
@@ -558,37 +594,63 @@ class AnimatedScenesConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, Any] = {}
 
         if user_input is not None:
-            if error := _normalize_rgb_ui_color_input(user_input):
+            omit_color = (
+                not _animate_color_enabled(self._data) and user_input.get(CONF_COLOR) is None
+            )
+            if omit_color:
+                if user_input.get(CONF_COLOR_ADD_COLOR, False):
+                    errors["base"] = ERROR_COLORS_IS_BLANK
+            elif error := _normalize_rgb_ui_color_input(user_input):
                 errors["base"] = error
             if not errors:
-                color_uuid = uuid.random_uuid_hex()
-                color_rgb_dict = {
-                    **self._data.get(CONF_COLOR_RGB_DICT, {}),
-                    color_uuid: user_input,
-                }
-                if user_input.get(CONF_COLOR_ADD_COLOR, False):
-                    self._data[CONF_COLOR_RGB_DICT] = color_rgb_dict
-                    return await self.async_step_color_rgb_ui()
-                # Commit only after validation so a rejected color is not kept on retry.
-                candidate_data = {
-                    **self._data,
-                    CONF_COLOR_RGB_DICT: clean_color_rgb_dict(color_rgb_dict),
-                }
-                if error := _validate_rgb_ui_runtime_data(candidate_data):
-                    errors["base"] = error
-                elif scene_name_exists(self.hass, self._data[CONF_NAME]):
-                    errors["base"] = ERROR_SCENE_NAME_EXISTS
+                if omit_color:
+                    candidate_data = {
+                        **self._data,
+                        CONF_COLOR_RGB_DICT: clean_color_rgb_dict(
+                            self._data.get(CONF_COLOR_RGB_DICT, {})
+                        ),
+                    }
+                    if error := _validate_rgb_ui_runtime_data(candidate_data):
+                        errors["base"] = error
+                    elif scene_name_exists(self.hass, self._data[CONF_NAME]):
+                        errors["base"] = ERROR_SCENE_NAME_EXISTS
+                    else:
+                        self._data = candidate_data
+                        return self.async_create_entry(title=self._data[CONF_NAME], data=self._data)
                 else:
-                    self._data = candidate_data
-                    return self.async_create_entry(title=self._data[CONF_NAME], data=self._data)
+                    color_uuid = uuid.random_uuid_hex()
+                    color_rgb_dict = {
+                        **self._data.get(CONF_COLOR_RGB_DICT, {}),
+                        color_uuid: user_input,
+                    }
+                    if user_input.get(CONF_COLOR_ADD_COLOR, False):
+                        self._data[CONF_COLOR_RGB_DICT] = color_rgb_dict
+                        return await self.async_step_color_rgb_ui()
+                    # Commit only after validation so a rejected color is not kept on retry.
+                    candidate_data = {
+                        **self._data,
+                        CONF_COLOR_RGB_DICT: clean_color_rgb_dict(color_rgb_dict),
+                    }
+                    if error := _validate_rgb_ui_runtime_data(candidate_data):
+                        errors["base"] = error
+                    elif scene_name_exists(self.hass, self._data[CONF_NAME]):
+                        errors["base"] = ERROR_SCENE_NAME_EXISTS
+                    else:
+                        self._data = candidate_data
+                        return self.async_create_entry(title=self._data[CONF_NAME], data=self._data)
 
         return self.async_show_form(
             step_id="color_rgb_ui",
-            data_schema=_build_color_rgb_ui_schema(user_input, RGB_UI_COLOR_DEFAULTS),  # type: ignore[arg-type, unused-ignore]
+            data_schema=_build_color_rgb_ui_schema(  # type: ignore[arg-type, unused-ignore]
+                user_input,
+                RGB_UI_COLOR_DEFAULTS,
+                color_required=_animate_color_enabled(self._data),
+            ),
             errors=errors,
-            description_placeholders={
-                "color_count": str(len(self._data.get(CONF_COLOR_RGB_DICT, {})) + 1),
-            },
+            description_placeholders=_color_step_placeholders(
+                self._data,
+                {"color_count": str(len(self._data.get(CONF_COLOR_RGB_DICT, {})) + 1)},
+            ),
         )
 
     def _async_finish_import(self, errors: dict[str, Any]) -> ConfigFlowResult:
@@ -678,6 +740,14 @@ class AnimatedScenesOptionsFlowHandler(OptionsFlow):
             and previous_name in manager.animations
         ):
             await manager.stop_by_name(previous_name)
+
+    async def _async_commit_options(self) -> ConfigFlowResult:
+        """Save edited scene data, reload the entry, and close the options flow."""
+        previous_name = self.config.data.get(CONF_NAME)
+        self._async_save_entry()
+        await self._async_stop_previous_animation_if_renamed(previous_name)
+        await self.hass.config_entries.async_reload(self.config.entry_id)
+        return self.async_create_entry(title="", data={})
 
     def _async_save_entry(self) -> None:
         """Store the edited scene data and keep the entry title in sync.
@@ -774,19 +844,15 @@ class AnimatedScenesOptionsFlowHandler(OptionsFlow):
                 errors["base"] = ERROR_SCENE_NAME_EXISTS
             if not errors:
                 self._data.update({CONF_COLOR_RGB_DICT: {}})
-                previous_name = self.config.data.get(CONF_NAME)
-                self._async_save_entry()
-                await self._async_stop_previous_animation_if_renamed(previous_name)
-                await self.hass.config_entries.async_reload(self.config.entry_id)
-                return self.async_create_entry(title="", data={})
+                return await self._async_commit_options()
 
         return self.async_show_form(
             step_id="color_yaml",
-            data_schema=_build_color_yaml_schema(user_input, self._data),  # type: ignore[arg-type, unused-ignore]
+            data_schema=_build_color_yaml_schema(  # type: ignore[arg-type, unused-ignore]
+                user_input, self._data, colors_required=_animate_color_enabled(self._data)
+            ),
             errors=errors,
-            description_placeholders={
-                "component_color_config_url": COMPONENT_COLOR_CONFIG_URL,
-            },
+            description_placeholders=_color_step_placeholders(self._data),
         )
 
     async def async_step_color_rgb_ui(
@@ -802,43 +868,67 @@ class AnimatedScenesOptionsFlowHandler(OptionsFlow):
 
         if user_input is not None:
             color_data.update(user_input)
-            if error := _normalize_rgb_ui_color_input(color_data):
+            omit_color = (
+                not _animate_color_enabled(self._data) and color_data.get(CONF_COLOR) is None
+            )
+            if omit_color:
+                if color_data.get(CONF_COLOR_ADD_COLOR, False):
+                    errors["base"] = ERROR_COLORS_IS_BLANK
+            elif error := _normalize_rgb_ui_color_input(color_data):
                 errors["base"] = error
             if not errors:
-                color_key = (
-                    self._rgb_ui_color_keys[self._rgb_ui_color_index]
-                    if self._rgb_ui_color_index + 1 <= self._rgb_ui_color_max
-                    else uuid.random_uuid_hex()
-                )
-                color_rgb_dict = {
-                    **self._data.get(CONF_COLOR_RGB_DICT, {}),
-                    color_key: color_data,
-                }
-                if self._rgb_ui_color_index + 1 < self._rgb_ui_color_max or color_data.get(
-                    CONF_COLOR_ADD_COLOR, False
-                ):
-                    self._data[CONF_COLOR_RGB_DICT] = color_rgb_dict
-                    self._rgb_ui_color_index += 1
-                    return await self.async_step_color_rgb_ui()
-                # Commit only after validation so a rejected color is not kept on retry.
-                candidate_data = {
-                    **self._data,
-                    CONF_COLORS: {},
-                    CONF_COLOR_RGB_DICT: clean_color_rgb_dict(color_rgb_dict),
-                }
-                if not candidate_data[CONF_COLOR_RGB_DICT]:
-                    errors["base"] = ERROR_COLORS_IS_BLANK
-                elif error := _validate_rgb_ui_runtime_data(candidate_data):
-                    errors["base"] = error
-                elif scene_name_exists(self.hass, candidate_data[CONF_NAME], self.config.entry_id):
-                    errors["base"] = ERROR_SCENE_NAME_EXISTS
-                if not errors:
-                    self._data = candidate_data
-                    previous_name = self.config.data.get(CONF_NAME)
-                    self._async_save_entry()
-                    await self._async_stop_previous_animation_if_renamed(previous_name)
-                    await self.hass.config_entries.async_reload(self.config.entry_id)
-                    return self.async_create_entry(title="", data={})
+                if omit_color:
+                    candidate_data = {
+                        **self._data,
+                        CONF_COLORS: {},
+                        CONF_COLOR_RGB_DICT: clean_color_rgb_dict(
+                            self._data.get(CONF_COLOR_RGB_DICT, {})
+                        ),
+                    }
+                    if error := _validate_rgb_ui_runtime_data(candidate_data):
+                        errors["base"] = error
+                    elif scene_name_exists(
+                        self.hass, candidate_data[CONF_NAME], self.config.entry_id
+                    ):
+                        errors["base"] = ERROR_SCENE_NAME_EXISTS
+                    if not errors:
+                        self._data = candidate_data
+                        return await self._async_commit_options()
+                else:
+                    color_key = (
+                        self._rgb_ui_color_keys[self._rgb_ui_color_index]
+                        if self._rgb_ui_color_index + 1 <= self._rgb_ui_color_max
+                        else uuid.random_uuid_hex()
+                    )
+                    color_rgb_dict = {
+                        **self._data.get(CONF_COLOR_RGB_DICT, {}),
+                        color_key: color_data,
+                    }
+                    if self._rgb_ui_color_index + 1 < self._rgb_ui_color_max or color_data.get(
+                        CONF_COLOR_ADD_COLOR, False
+                    ):
+                        self._data[CONF_COLOR_RGB_DICT] = color_rgb_dict
+                        self._rgb_ui_color_index += 1
+                        return await self.async_step_color_rgb_ui()
+                    # Commit only after validation so a rejected color is not kept on retry.
+                    candidate_data = {
+                        **self._data,
+                        CONF_COLORS: {},
+                        CONF_COLOR_RGB_DICT: clean_color_rgb_dict(color_rgb_dict),
+                    }
+                    if not candidate_data[CONF_COLOR_RGB_DICT] and _animate_color_enabled(
+                        candidate_data
+                    ):
+                        errors["base"] = ERROR_COLORS_IS_BLANK
+                    elif error := _validate_rgb_ui_runtime_data(candidate_data):
+                        errors["base"] = error
+                    elif scene_name_exists(
+                        self.hass, candidate_data[CONF_NAME], self.config.entry_id
+                    ):
+                        errors["base"] = ERROR_SCENE_NAME_EXISTS
+                    if not errors:
+                        self._data = candidate_data
+                        return await self._async_commit_options()
 
         return self.async_show_form(
             step_id="color_rgb_ui",
@@ -847,12 +937,15 @@ class AnimatedScenesOptionsFlowHandler(OptionsFlow):
                 color_data,
                 options_flow=True,
                 is_last_color=(self._rgb_ui_color_index + 1 >= self._rgb_ui_color_max),
+                color_required=_animate_color_enabled(self._data),
             ),
             errors=errors,
-            description_placeholders={
-                "component_color_config_url": COMPONENT_COLOR_CONFIG_URL,
-                "color_count": str(self._rgb_ui_color_index + 1),
-                # Added colors extend the stored list, so never show "#2 of 1".
-                "color_max": str(max(self._rgb_ui_color_max, self._rgb_ui_color_index + 1)),
-            },
+            description_placeholders=_color_step_placeholders(
+                self._data,
+                {
+                    "color_count": str(self._rgb_ui_color_index + 1),
+                    # Added colors extend the stored list, so never show "#2 of 1".
+                    "color_max": str(max(self._rgb_ui_color_max, self._rgb_ui_color_index + 1)),
+                },
+            ),
         )

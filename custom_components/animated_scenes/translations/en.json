@@ -45,8 +45,10 @@
                     "change_sequence": "If set to true, then color changes will happen in the order they are listed below. If false, colors will be chosen randomly from the list.",
                     "brightness": "Brightness used when Animate Brightness is off. Use a single number from 0 to 255; a range such as '[125, 255]' is ignored in that mode. When Animate Brightness is on, each color uses its own brightness instead (255 unless the color sets one).",
                     "animate_brightness": "Whether or not to animate the brightness. If false, the scene Brightness (a single number) is sent with each color update instead of the color's own brightness. Colors with One Change per Tick still send their own brightness on brightness-only updates.",
-                    "animate_color": "Whether or not to animate the colors. If false, colors will be set once upon startup.",
-                    "lights": "The lights to include in the animation."                },
+                    "animate_color": "Whether or not to animate the colors. If false, you can leave colors empty on the next step, or set a color to apply it once at startup. Brightness-only lights can use the Brightness field above.",
+                    "lights": "The lights to include in the animation.",
+                    "color_selector_mode": "Choose RGB selectors or YAML for the next step."
+                },
                 "description": "Create a new animated scene"
             },
             "color_yaml": {
@@ -57,7 +59,7 @@
                 "data_description": {
                     "colors": "The list of colors. Due to limitations in Home Assistant, you will need to specify this in YAML form. See [Color Configuration Options]({component_color_config_url}) for details."
                 },
-                "description": "See [Color Configuration Options]({component_color_config_url}) for details"
+                "description": "{animate_color_note}See [Color Configuration Options]({component_color_config_url}) for details"
             },
             "color_rgb_ui": {
                 "title": "Animated Scenes",
@@ -76,7 +78,7 @@
                     "nearby_colors": "If set to a number between 1 and 10, we won't pick this color but will instead pick a 'nearby' color. This is useful for selecting, for example, a red and getting a series of lights of various shades of red. The number represents how 'far' from the original we might pick a color. Set to 0 to disable.",
                     "weight": "The higher the number, the more likely a color is to appear in the animation. Min: 0, Max: 255. In random color mode the total weight of all colors must be above 0; sequence mode allows 0."
                 },
-                "description": "Select a color to use in the animation.\n\n**Color #{color_count}**"
+                "description": "{animate_color_note}Select a color to use in the animation.\n\n**Color #{color_count}**"
             }
         },
         "error": {
@@ -130,7 +132,7 @@
                     "change_sequence": "If set to true, then color changes will happen in the order they are listed below. If false, colors will be chosen randomly from the list.",
                     "brightness": "Brightness used when Animate Brightness is off. Use a single number from 0 to 255; a range such as '[125, 255]' is ignored in that mode. When Animate Brightness is on, each color uses its own brightness instead (255 unless the color sets one).",
                     "animate_brightness": "Whether or not to animate the brightness. If false, the scene Brightness (a single number) is sent with each color update instead of the color's own brightness. Colors with One Change per Tick still send their own brightness on brightness-only updates.",
-                    "animate_color": "Whether or not to animate the colors. If false, colors will be set once upon startup.",
+                    "animate_color": "Whether or not to animate the colors. If false, you can leave colors empty on the next step, or set a color to apply it once at startup. Brightness-only lights can use the Brightness field above.",
                     "lights": "The lights to include in the animation.",
                     "color_selector_mode": "IF YOU CHANGE THIS, YOU WILL NEED TO RESELECT ALL OF YOUR COLORS."
                 },
@@ -144,7 +146,7 @@
                 "data_description": {
                     "colors": "The list of colors. Due to limitations in Home Assistant, you will need to specify this in YAML form. See [Color Configuration Options]({component_color_config_url}) for details."
                 },
-                "description": "See [Color Configuration Options]({component_color_config_url}) for details"
+                "description": "{animate_color_note}See [Color Configuration Options]({component_color_config_url}) for details"
             },
             "color_rgb_ui": {
                 "title": "Animated Scenes",
@@ -163,7 +165,7 @@
                     "nearby_colors": "If set to a number between 1 and 10, we won't pick this color but will instead pick a 'nearby' color. This is useful for selecting, for example, a red and getting a series of lights of various shades of red. The number represents how 'far' from the original we might pick a color. Set to 0 to disable.",
                     "weight": "The higher the number, the more likely a color is to appear in the animation. Min: 0, Max: 255. In random color mode the total weight of all colors must be above 0; sequence mode allows 0."
                 },
-                "description": "Select a color to use in the animation.\n\n**Color #{color_count} of {color_max}**"
+                "description": "{animate_color_note}Select a color to use in the animation.\n\n**Color #{color_count} of {color_max}**"
             }
         },
         "error": {

@@ -101,7 +101,7 @@ start_animation:
         boolean:
     animate_color:
       name: Animate Colors
-      description: Whether or not to animate the colors. If set to false, colors will be set once upon startup.
+      description: Whether or not to animate the colors. If set to false, colors are set once at startup when a color list is present. Brightness-only lights can omit colors.
       default: True
       required: False
       selector:
@@ -116,10 +116,10 @@ start_animation:
           multiple: True
     colors:
       name: Colors
-      description: The list of colors. Due to limitations in Home Assistant, you will need to specify this in YAML form. See the documentation for details.
+      description: The list of colors. Optional when Animate Colors is off. Due to limitations in Home Assistant, you will need to specify this in YAML form. See the documentation for details.
       selector:
         object:
-      required: True
+      required: False
       default:
         - color_type: rgb_color
           color: [255, 0, 0]

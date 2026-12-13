@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## 3.0.0
 
+### Added
+
+- Brightness-only (monochromatic) lights can be animated without configuring colors. Disable Animate Color to leave the color step empty and pulse brightness from the scene brightness range. Colors can still be set on that step if you want them applied once at startup. Color attributes are also omitted for lights that do not support color, so mixed groups of RGB lights and dimmers work together. Empty color lists no longer fail when Animate Color is off.
+- Added an [AI policy](AI_POLICY.md) for contributors and maintainers. AI tools may be used to write, edit, review, and document code. The maintainer remains responsible for review and for testing on a real Home Assistant server before a release. Contributions are expected to stay concise and readable.
+
 ### Changes
 
 - Major modernization from [Snuffy2](https://github.com/Snuffy2). Services, UI scenes, and YAML now share the same configuration rules and runtime.
@@ -12,7 +17,7 @@ All notable changes to this project will be documented in this file.
   - Adds redacted diagnostics, updated documentation, and brand assets
   - Adds a full regression test suite
   - Updates GitHub Actions, linting, and release tooling
-- Renamed `ignore_off` to `include_off` in the editor, service fields, and documentation. Existing scenes and service calls that use `ignore_off` continue to work.
+- Renamed `ignore_off` to `include_off` in the editor, service fields, and documentation. When enabled, lights that are off are included in the animation and turned on. Existing scenes, YAML, and `start_animation` calls that use `ignore_off` continue to work. Saving a scene from the UI stores `include_off`.
 
 ### Breaking Changes
 

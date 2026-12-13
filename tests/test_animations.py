@@ -32,6 +32,8 @@ from custom_components.animated_scenes.animations import (
     Animation,
     Animations,
     _rgb_to_kelvin,
+    color_modes_support_color,
+    filter_unsupported_color_attributes,
     safe_call,
 )
 from custom_components.animated_scenes.const import (
@@ -1887,6 +1889,65 @@ async def test_ticks_keep_initial_color_when_animate_color_is_off(hass: HomeAssi
     assert initial["rgb_color"] == (255, 0, 0)
     assert ticks
     assert all("rgb_color" not in call and call["brightness"] == 255 for call in ticks)
+    await manager.stop({CONF_NAME: "Spooky"})
+
+
+def test_color_modes_support_color() -> None:
+    """Treat missing modes as unknown and brightness-only modes as unsupported."""
+    assert color_modes_support_color(None) is True
+    assert color_modes_support_color([]) is True
+    assert color_modes_support_color({"rgb"}) is True
+    assert color_modes_support_color({"color_temp"}) is True
+    assert color_modes_support_color({"brightness"}) is False
+    assert color_modes_support_color({"onoff"}) is False
+    assert color_modes_support_color({"white"}) is False
+
+
+def test_filter_unsupported_color_attributes() -> None:
+    """Drop color keys for lights that cannot accept them."""
+    attributes = {"entity_id": "light.one", "rgb_color": (255, 0, 0), "brightness": 40}
+
+    assert filter_unsupported_color_attributes(attributes, {"rgb"}) == attributes
+    assert filter_unsupported_color_attributes(attributes, {"brightness"}) == {
+        "entity_id": "light.one",
+        "brightness": 40,
+    }
+
+
+async def test_empty_colors_animate_brightness_only(hass: HomeAssistant) -> None:
+    """Pulse brightness without a color list when Animate Color is off."""
+    manager = _runtime_manager(hass)
+    calls = register_light_services(hass)
+    hass.states.async_set("light.one", "on", {"supported_color_modes": ["brightness"]})
+    animation = await _start(
+        manager,
+        "Pulse",
+        ["light.one"],
+        animate_color=False,
+        colors=[],
+        brightness=[40, 220],
+    )
+    for _ in range(2):
+        await animation.update_lights()
+    await hass.async_block_till_done()
+
+    assert calls
+    assert all("rgb_color" not in call for call in calls)
+    assert all("brightness" in call for call in calls)
+    await manager.stop({CONF_NAME: "Pulse"})
+
+
+async def test_brightness_only_light_drops_color_attributes(hass: HomeAssistant) -> None:
+    """Omit color attributes for lights that only support brightness."""
+    manager = _runtime_manager(hass)
+    calls = register_light_services(hass)
+    hass.states.async_set("light.one", "on", {"supported_color_modes": ["brightness"]})
+    await _start(manager, "Spooky", ["light.one"])
+    await hass.async_block_till_done()
+
+    assert calls
+    assert all("rgb_color" not in call for call in calls)
+    assert all("brightness" in call for call in calls)
     await manager.stop({CONF_NAME: "Spooky"})
 
 
