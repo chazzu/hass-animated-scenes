@@ -24,8 +24,10 @@ namespaces = true
 version = { attr = "custom_components.animated_scenes.const.VERSION" }
 
 [dependency-groups]
+# pytest-homeassistant-custom-component pins an exact Home Assistant version.
+# Keep these two in lockstep or pip will backtrack to 0.2.1 (pytest 6, broken on 3.14).
 ha = [
-    "homeassistant",
+    "homeassistant==2026.10.4",
 ]
 lint = [
     { include-group = "ha" },
@@ -42,11 +44,7 @@ lint = [
 ]
 pytest = [
     { include-group = "ha" },
-    "pytest",
-    "pytest-asyncio",
-    "pytest-cov",
-    "pytest-timeout",
-    "pytest-homeassistant-custom-component",
+    "pytest-homeassistant-custom-component==0.13.375",
 ]
 dev = [
     { include-group = "lint" },
